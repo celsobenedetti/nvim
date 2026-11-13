@@ -14,6 +14,7 @@ return {
   { 'celsobenedetti/tufte.nvim' },
   -- { 'nordtheme/vim' },
   { 'https://github.com/gbprod/nord.nvim' },
+  { 'omacom/aether.nvim' },
 
   -- add plugin from omarchy current theme and set colorscheme
   vim.tbl_extend('keep', state.omarchy_colorscheme.colorscheme_plugin, {

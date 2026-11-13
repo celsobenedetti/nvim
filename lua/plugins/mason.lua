@@ -25,6 +25,7 @@ return {
           'lua-language-server',
           'ols',
           -- 'oxlint',
+          'oxfmt',
           'prettier',
           'pyright',
           'ruff',

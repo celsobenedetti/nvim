@@ -227,6 +227,73 @@ return {
       }
     )
 
+    -- Split picker layouts (ivy_split and friends) shrink the window the picker
+    -- was opened from. With 'splitkeep' set to "screen"/"topline" nvim keeps the
+    -- text on the same screen lines instead of scrolling, so the cursor line can
+    -- end up outside the smaller window. Re-entering that window makes nvim move
+    -- the cursor into view, which leaves the buffer at a different position
+    -- after the picker closes. Keep the cursor still for the close (splitkeep
+    -- "cursor" scrolls instead of moving the cursor) and restore the exact view
+    -- afterwards, unless the picker moved the cursor on purpose (confirmed an
+    -- item).
+    local pick = Snacks.picker.pick
+    Snacks.picker.pick = function(...)
+      local win = vim.api.nvim_get_current_win()
+      local saved = {
+        win = win,
+        buf = vim.api.nvim_win_get_buf(win),
+        cursor = vim.api.nvim_win_get_cursor(win),
+        view = vim.fn.winsaveview(),
+      }
+
+      local picker = pick(...)
+      if not picker then
+        return picker
+      end
+
+      local on_close = picker.opts.on_close
+      picker.opts.on_close = function(p)
+        if on_close then
+          on_close(p)
+        end
+
+        saved.splitkeep = vim.o.splitkeep
+        if saved.splitkeep ~= 'cursor' then
+          vim.o.splitkeep = 'cursor'
+        end
+
+        local root = p.layout and p.layout.root and p.layout.root.win
+        if not root then
+          vim.o.splitkeep = saved.splitkeep
+          return
+        end
+        vim.api.nvim_create_autocmd('WinClosed', {
+          pattern = tostring(root),
+          once = true,
+          callback = function()
+            -- deferred: the split's rows are handed back after the autocmd
+            vim.schedule(function()
+              vim.o.splitkeep = saved.splitkeep
+              if not vim.api.nvim_win_is_valid(saved.win) then
+                return
+              end
+              if vim.api.nvim_win_get_buf(saved.win) ~= saved.buf then
+                return
+              end
+              if not vim.deep_equal(vim.api.nvim_win_get_cursor(saved.win), saved.cursor) then
+                return
+              end
+              vim.api.nvim_win_call(saved.win, function()
+                vim.fn.winrestview(saved.view)
+              end)
+            end)
+          end,
+        })
+      end
+
+      return picker
+    end
+
     _G.get_statuscolumn = function()
       return package.loaded.snacks and require('snacks.statuscolumn').get() or ''
     end

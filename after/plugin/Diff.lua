@@ -16,11 +16,17 @@
 ---               `diff --git` header line (the pre-tree default).
 ---
 --- Usages (same for both commands):
---- `:Diff`                          -> `Git diff` working tree
+--- `:Diff`                          -> working tree (`git diff`, untracked files included)
 --- `:Diff <rev>`                    -> `Git show <rev>`
 --- `:Diff <rev1> <rev2>`            -> `Git diff <rev1> <rev2>`
 --- `:Diff <rev1>..<rev2>`           -> `Git diff <rev1>..<rev2>`
 --- `:Diff <rev1>...<rev2>`          -> `Git diff <rev1>...<rev2>`
+---
+--- The no-arg form is not plain `git diff` (which never lists untracked
+--- files): lib.Diff marks those intent-to-add in a temporary copy of the
+--- index and diffs against that, so new files show up as added files and
+--- `<space>` still stages them (`git apply --cached`) without touching the
+--- real index beforehand.
 
 --- Shared argument parsing for both commands. `lib.Diff` is resolved inside
 --- the callback, not captured here: `lib`'s __index requires the module on

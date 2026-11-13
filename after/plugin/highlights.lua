@@ -6,8 +6,7 @@ vim.api.nvim_set_hl(0, 'MsgArea', { link = config.hl.text_secondary }) -------- 
 
 vim.api.nvim_set_hl(0, 'TextSecondary', { fg = colors.secondary or colors.fg })
 
--- vim.api.nvim_set_hl( 0, 'TabLine', { bg = colors.get_color('StatusLine', 'bg'), fg = colors.get_color(config.hl.text.subtext, 'fg') })
--- vim.api.nvim_set_hl(0, 'TabLineFill', { bg = colors.get_color('StatusLine', 'bg') })
+-- vim.api.nvim_set_hl( 0, 'TabLine', { bg = colors.get_color('StatusLine', 'bg'), fg = colors.get_color(config.hl.text.subtext, 'fg') }) vim.api.nvim_set_hl(0, 'TabLineFill', { bg = colors.get_color('StatusLine', 'bg') })
 -- vim.api.nvim_set_hl(0, 'TabLineSel', { bg = colors.get_color('StatusLine', 'bg') , bold = true, underline=true})
 vim.api.nvim_set_hl(0, 'NonText', { link = 'Comment' })
 -- vim.api.nvim_set_hl(0, 'qfFileName', { link = 'TextSecondary' })
@@ -90,6 +89,7 @@ vim.api.nvim_set_hl(
 
 vim.api.nvim_set_hl(0, '@org.agenda.scheduled', { fg = colors.fg })
 vim.api.nvim_set_hl(0, '@org.keyword.done', { fg = colors.diff.add_char_fg })
+vim.api.nvim_set_hl(0, 'QuickFixLine', { link = 'CursorLine' })
 
 if colors.folded then
   vim.api.nvim_set_hl(0, 'Folded', { bg = colors.folded })

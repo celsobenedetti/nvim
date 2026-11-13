@@ -11,6 +11,13 @@
 --- The per-file sections are located with the `diff` treesitter grammar,
 --- which after/plugin/autocmds.lua aliases onto the `git` filetype fugitive
 --- hardcodes on its patch buffers (:Git diff / :Git show).
+---
+--- The no-arg form is the unstaged working tree, which git will not report
+--- untracked files for: lib builds that patch itself (working_tree_patch),
+--- intent-to-adding the untracked paths in a throwaway copy of the index, and
+--- puts it in a scratch `filetype=git` buffer of the same shape fugitive's
+--- would be. Everything downstream — tree, quickfix, staging — sees the same
+--- kind of buffer either way.
 ---@class LibDiff
 local M = {}
 
@@ -277,6 +284,95 @@ M.install_qf_jump = function()
   end, { buffer = qf_buf, desc = 'Diff: jump top window to quickfix entry' })
 end
 
+---Run git in `root`. `opts.env` / `opts.stdin` are handed to vim.system as
+---is; `env` is additive, the child still inherits ours.
+---@param root string work-tree root
+---@param args string[]
+---@param opts? {env: table<string,string>, stdin: string}
+---@return vim.SystemCompleted
+local function git(root, args, opts)
+  local cmd = { 'git', '-C', root }
+  vim.list_extend(cmd, args)
+  return vim
+    .system(cmd, {
+      cwd = root,
+      env = opts and opts.env or nil,
+      stdin = opts and opts.stdin or nil,
+    })
+    :wait()
+end
+
+---`git diff` of the unstaged working tree, untracked files included. Git
+---never reports untracked paths in `git diff`, so mark them intent-to-add
+---(`git add -N`) in a throwaway *copy* of the index and diff against that:
+---the output is an ordinary patch (their whole content as additions, in
+---git's path order) and the real index is left alone — a later
+---`git apply --cached` of one of their blocks still creates the entry.
+---Runs in `dir` (git limits the diff to it, like `:Git diff` would), so
+---patch paths stay work-tree-root relative as `git diff` writes them.
+---@param dir string directory to diff from (the current one)
+---@return vim.SystemCompleted? result (stdout = patch); nil outside a repo
+local function working_tree_patch(dir)
+  local rev = git(dir, { 'rev-parse', '--git-path', 'index' })
+  local index = rev.code == 0 and vim.trim(rev.stdout or '') or ''
+  if index == '' then
+    return nil -- not a repo: nothing to diff
+  end
+  if index:sub(1, 1) ~= '/' then
+    index = dir .. '/' .. index
+  end
+
+  local tmp = vim.fn.tempname()
+  local env = { GIT_INDEX_FILE = tmp }
+  if not vim.uv.fs_copyfile(index, tmp) then
+    -- No index yet: seed the throwaway from HEAD, so only untracked files
+    -- come out as new files. When there is nothing to seed (a repo with no
+    -- commits) an empty throwaway is already the right base — every path
+    -- really is untracked — but an index that exists and that git refuses to
+    -- read is not, so keep the plain diff in that case.
+    if git(dir, { 'read-tree', 'HEAD' }, { env = env }).code ~= 0 and vim.uv.fs_stat(index) ~= nil then
+      return git(dir, { 'diff' })
+    end
+  end
+
+  -- Untracked, never ignored paths, one NUL-terminated entry each; files
+  -- inside an untracked directory are listed individually.
+  local listed = git(dir, { 'ls-files', '--others', '--exclude-standard', '-z' }, { env = env }).stdout
+  if listed and listed ~= '' then
+    -- Failure is tolerated: a path git refuses (an embedded repo, …) must not
+    -- cost the whole view, and a partial intent-to-add still shows the rest.
+    git(
+      dir,
+      { 'add', '--intent-to-add', '--pathspec-from-file=-', '--pathspec-file-nul' },
+      { env = env, stdin = listed }
+    )
+  end
+
+  local diff = git(dir, { 'diff' }, { env = env })
+  vim.uv.fs_unlink(tmp)
+  return diff
+end
+
+---A dedicated tab holding `lines` in a scratch `filetype=git` buffer — the
+---shape fugitive's `:Git` output buffers have (`buftype=nowrite`,
+---`bufhidden=wipe`). Needed for the working-tree patch, which does not come
+---from a fugitive job; everything else in the module (treesitter blocks,
+---tree, quickfix, staging) sees the same kind of buffer. The filetype goes on
+---last so the FileType plugins never render a half-filled buffer.
+---@param lines string[]
+---@return integer bufnr
+local function patch_buffer(lines)
+  vim.cmd('tabnew')
+  local bufnr = vim.api.nvim_get_current_buf()
+  vim.bo[bufnr].buftype = 'nowrite'
+  vim.bo[bufnr].bufhidden = 'wipe'
+  vim.bo[bufnr].swapfile = false
+  vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
+  vim.b[bufnr].diff_command = 'diff' -- winbar label, fugitive knows no result job
+  vim.bo[bufnr].filetype = 'git'
+  return bufnr
+end
+
 ---Argument normalization shared by M.open / M.open_qf.
 ---@param args string[]|string 0, 1, or 2 revision arguments; a single
 ---argument containing `..` (e.g. `dev..HEAD`, `dev...HEAD`) is treated as
@@ -293,21 +389,25 @@ local function normalize_args(args, ...)
   return args
 end
 
----Open the fugitive patch for `args` in a dedicated tab and wait for its job.
----Completion is tracked through fugitive's own async job
+---Open the patch for `args` in a dedicated tab.
+---
+---A no-arg `:Diff` is the unstaged working tree, which `git diff` will not
+---report untracked files for, so it is built here (working_tree_patch) into a
+---scratch `filetype=git` buffer. Every other form is fugitive's `:Git`, and
+---completion is tracked through its own async job
 ---(fugitive#Result/fugitive#Wait) — the buffer is empty until the job
 ---finishes, so the treesitter parse must wait for it (docs/diff-emph.md
 ---gotcha #3).
 ---@param args string[]
----@return integer? bufnr the patch buffer, nil when `:Git` itself failed
----@return table? result fugitive's job result (exit_status, job)
+---@return integer? bufnr the patch buffer, nil when the diff could not be opened
+---@return table? result `{exit_status}` for report_empty (fugitive's job
+---result, or ours for the working tree)
 ---@return string? title `Diff <args>`, for the tab name, the quickfix list and
 ---its winbar
 local function patch_tab(args)
   local n = #args
   local git_args, title
   if n == 0 then
-    git_args = 'diff'
     title = 'Diff (working tree)'
   elseif n == 1 then
     if args[1] == '--cached' then
@@ -329,23 +429,45 @@ local function patch_tab(args)
   -- winbar. Consumed by the git-tab rename in after/plugin/autocmds.lua, which
   -- prefers a queued name over deriving one from the `:Git` command line.
   lib.tab.set_next_name(config.icons.git.git .. title)
-  local ok, err = pcall(vim.cmd, 'tab Git ' .. git_args)
-  if not ok then
-    lib.tab.set_next_name(nil)
-    vim.notify('Diff: ' .. tostring(err), vim.log.levels.ERROR)
-    return nil, nil, nil
-  end
 
-  -- fugitive runs `Git ...` as a job writing into the new buffer; ask it
-  -- for the job state and wait (fallback covers the entry being reaped
-  -- before we look, e.g. fast completion).
-  local bufnr = vim.api.nvim_win_get_buf(0)
-  local result = vim.fn['fugitive#Result'](bufnr)
-  if next(result) == nil then
-    result = vim.fn['fugitive#Result']()
-  end
-  if result.job ~= nil then
-    vim.fn['fugitive#Wait'](result, 5000)
+  local bufnr, result
+  if n == 0 then
+    -- The tab name no longer derives from a `:Git` command line, so a failure
+    -- has to clear the queued name itself.
+    local dir = vim.fn.getcwd()
+    local patch = working_tree_patch(dir)
+    if not patch then
+      lib.tab.set_next_name(nil)
+      vim.notify('Diff: not in a git repo', vim.log.levels.WARN)
+      return nil, nil, nil
+    end
+    local text = (patch.stdout or '') ~= '' and patch.stdout or (patch.stderr or '')
+    local lines = vim.split(text, '\n', { plain = true })
+    if lines[#lines] == '' then
+      lines[#lines] = nil
+    end
+    bufnr = patch_buffer(lines)
+    vim.b[bufnr].diff_dir = dir -- refill_working_tree diffs from the same place
+    result = { exit_status = patch.code }
+  else
+    local ok, err = pcall(vim.cmd, 'tab Git ' .. git_args)
+    if not ok then
+      lib.tab.set_next_name(nil)
+      vim.notify('Diff: ' .. tostring(err), vim.log.levels.ERROR)
+      return nil, nil, nil
+    end
+
+    -- fugitive runs `Git ...` as a job writing into the new buffer; ask it
+    -- for the job state and wait (fallback covers the entry being reaped
+    -- before we look, e.g. fast completion).
+    bufnr = vim.api.nvim_win_get_buf(0)
+    result = vim.fn['fugitive#Result'](bufnr)
+    if next(result) == nil then
+      result = vim.fn['fugitive#Result']()
+    end
+    if result.job ~= nil then
+      vim.fn['fugitive#Wait'](result, 5000)
+    end
   end
 
   -- A no-arg `:Diff` is `git diff` against the index (the *unstaged* working
@@ -1746,13 +1868,12 @@ local function row_patch(tree_buf, idx)
   return terminated(head .. '\n' .. body)
 end
 
----Refill a no-arg `:Diff`'s source buffer with a fresh `git diff` and rebuild
----its sidebar in place, so what was just staged leaves the view. Run with
----vim.system rather than through fugitive, which can only re-run `Git diff`
----into a *new* buffer in the same window and would strand the tree on the old
----one. The tree window keeps its width (record_tree_ratio / tree_width) and
----the cursor stays on the same row index (clamped), so space-staging walks the
----remaining hunks of a file naturally.
+---Refill a no-arg `:Diff`'s source buffer with a fresh working-tree patch
+---(untracked files included, working_tree_patch — the same view patch_tab
+---opened, from the directory it diffed) and rebuild its sidebar in place, so
+---what was just staged leaves the view. The tree window keeps its width
+---(record_tree_ratio / tree_width) and the cursor stays on the same row index
+---(clamped), so space-staging walks the remaining hunks of a file naturally.
 ---Focus ends where it started: in the tree when the press came from there,
 ---back in the diff window when it came from the diff buffer's own `<space>`.
 ---@param tree_buf integer
@@ -1764,9 +1885,12 @@ local function refill_working_tree(tree_buf, root, idx)
   if not src_buf or not vim.api.nvim_buf_is_loaded(src_buf) then
     return
   end
-  local result = vim.system({ 'git', 'diff' }, { cwd = root }):wait()
-  if result.code ~= 0 then
-    vim.notify('Diff: git diff failed: ' .. tostring(result.stderr), vim.log.levels.WARN)
+  local result = working_tree_patch(vim.b[src_buf].diff_dir or root)
+  if not result or result.code ~= 0 then
+    vim.notify(
+      'Diff: git diff failed: ' .. tostring(result and result.stderr or 'not in a git repo'),
+      vim.log.levels.WARN
+    )
     return
   end
   -- git's stdout ends each line with `\n`; nvim_buf_set_lines wants lines
