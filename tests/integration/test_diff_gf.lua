@@ -226,19 +226,20 @@ local function row_index(kind, lnum)
   error(('no %s row for patch line %d'):format(kind, lnum))
 end
 
--- The second hunk of a.txt (patch line 12) -> its new-side start, line 50.
-vim.api.nvim_win_set_cursor(0, { row_index('hunk', 12), 0 })
+-- A file row opens at line 1 — gf from the tree never lands mid-hunk, since
+-- the tree has no row for any particular hunk (those stay in the diff
+-- buffer; M.open_cursor_file above is how gf from there reaches one).
+vim.api.nvim_win_set_cursor(0, { row_index('block', 2), 0 }) -- a.txt
 Diff.tree_open_file(tree_buf)
 assert_eq(vim.api.nvim_get_current_tabpage(), tab1, 'the tree sends the file to the first tab')
-assert_eq(vim.api.nvim_buf_get_name(0), repo .. '/a.txt', "the hunk row's file")
-assert_eq(vim.fn.getline('.'), 'line 50', "the hunk's first new-side line")
-
--- A file row has no hunk of its own: line 1.
-vim.api.nvim_set_current_tabpage(patch_tab)
-vim.api.nvim_win_set_cursor(0, { row_index('block', 15), 0 })
-Diff.tree_open_file(tree_buf)
-assert_eq(vim.api.nvim_buf_get_name(0), repo .. '/dir/b.txt', "the file row's file")
+assert_eq(vim.api.nvim_buf_get_name(0), repo .. '/a.txt', "the file row's file")
 assert_eq(vim.api.nvim_win_get_cursor(0)[1], 1, 'a file row opens at line 1')
+
+vim.api.nvim_set_current_tabpage(patch_tab)
+vim.api.nvim_win_set_cursor(0, { row_index('block', 15), 0 }) -- dir/b.txt
+Diff.tree_open_file(tree_buf)
+assert_eq(vim.api.nvim_buf_get_name(0), repo .. '/dir/b.txt', "the next file row's file")
+assert_eq(vim.api.nvim_win_get_cursor(0)[1], 1, 'likewise at line 1')
 
 -- ------------------------------------------------------------------
 -- `gf` when the patch is a split in a normal tab (`:Git show` / `:Git diff`):

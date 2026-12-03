@@ -67,22 +67,22 @@ vim.keymap.set('n', 'gf', function()
   lib.Diff.open_cursor_file()
 end, { buffer = 0, desc = 'diff: open the file under the cursor beside the patch or in the first tab' })
 
--- Left-side tree of the file/hunk sections (lib.Diff.open_tree). `s` is the
+-- Left-side tree of the file sections (lib.Diff.open_tree). `s` is the
 -- quick toggle — buffer-local, so it shadows flash.nvim's jump only inside
 -- patch buffers (`S`, `f`/`t` are untouched), and normal-mode `s` has nothing
 -- to substitute in a `buftype=nowrite` buffer anyway. The tree buffer binds
 -- the same key to close, so one key toggles the sidebar from either side.
 vim.keymap.set('n', 'glt', function()
   lib.Diff.open_tree()
-end, { buffer = 0, desc = 'diff: toggle file/hunk tree' })
+end, { buffer = 0, desc = 'diff: toggle file tree' })
 vim.keymap.set('n', 's', function()
   lib.Diff.open_tree()
-end, { buffer = 0, desc = 'diff: toggle file/hunk tree' })
+end, { buffer = 0, desc = 'diff: toggle file tree' })
 
 -- `<space>` is the tree's row action (lib.Diff tree_stage_row /
 -- tree_toggle_viewed), bound here too so it works on the section under the
 -- cursor without hopping to the sidebar: in a no-arg `:Diff` (the *unstaged*
--- working tree) it git-adds that hunk/file, everywhere else it toggles the
+-- working tree) it git-adds that file, everywhere else it toggles the
 -- viewed mark. Buffer-local, so it shadows `<leader>` only inside patch
 -- buffers -- the same trade the tree makes, for the same review flow.
 vim.keymap.set('n', '<space>', function()

@@ -80,7 +80,7 @@ local index_before = git_run('git', 'ls-files', '-s')
 -- ------------------------------------------------------------------
 Diff.open({})
 local tree_buf = vim.api.nvim_get_current_buf()
-assert_eq(vim.bo[tree_buf].filetype, 'diff-tree', ':Diff focuses the file/hunk tree')
+assert_eq(vim.bo[tree_buf].filetype, 'diff-tree', ':Diff focuses the file tree')
 local src_buf = vim.b[tree_buf].diff_tree_src
 assert_true(src_buf ~= nil and vim.api.nvim_buf_is_loaded(src_buf), 'tree knows its patch buffer')
 assert_eq(vim.bo[src_buf].filetype, 'git', 'patch buffer is filetype=git')

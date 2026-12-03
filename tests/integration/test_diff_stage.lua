@@ -1,11 +1,10 @@
 -- Integration test (real nvim, headless): staging from the DiffTree in a
 -- no-arg `:Diff` (the unstaged working tree) — `<space>` / lib.Diff.
--- tree_stage_row. Covers the row-granularity patch extraction (a hunk row
--- stages its `@@` section, a file row the whole block, a dir header the
--- group), that `git apply --cached` moves exactly those changes into the
--- index of a real throwaway repo, the refresh that re-renders the tree with
--- what was staged gone, and that a non-stageable diff keeps the viewed
--- toggle.
+-- tree_stage_row. Covers the row-granularity patch extraction (a file row
+-- stages the whole block, a dir header the group), that `git apply --cached`
+-- moves exactly those changes into the index of a real throwaway repo, the
+-- refresh that re-renders the tree with what was staged gone, and that a
+-- non-stageable diff keeps the viewed toggle.
 --
 -- Run via `make test-integration` (nvim --headless -u NONE -l).
 
@@ -35,7 +34,7 @@ local Diff = require('lib.Diff')
 -- ------------------------------------------------------------------
 -- A throwaway repo: twenty-line `lua/a.txt` with changes at lines 2 and 20
 -- (two separate `@@` hunks — far enough apart that git does not coalesce
--- them), and `lib/b.txt` with one change.
+-- them, but staged together, as one file), and `lib/b.txt` with one change.
 -- ------------------------------------------------------------------
 local repo = vim.fn.tempname()
 vim.fn.mkdir(repo .. '/lua', 'p')
@@ -125,30 +124,25 @@ Diff.open_tree()
 local tree_win = vim.api.nvim_get_current_win()
 local tree_buf = vim.api.nvim_win_get_buf(tree_win)
 
----Flat row labels: `dir <dir>`, `block <path>`, `hunk <@@ line>`. Nil tb
----(no tree open) is the empty list.
+---Flat row labels: `dir <dir>`, `block <path>`. Nil tb (no tree open) is the
+---empty list.
 local function labels(tb)
   local out = {}
   if tb then
     for i, r in ipairs(vim.b[tb].diff_tree_rows or {}) do
-      out[i] = r.kind == 'dir' and ('dir ' .. r.dir)
-        or (r.kind == 'block' and ('block ' .. r.path) or ('hunk ' .. r.lnum))
+      out[i] = r.kind == 'dir' and ('dir ' .. r.dir) or ('block ' .. r.path)
     end
   end
   return out
 end
 
--- git's path sort lists lib/ before lua/. Both a.txt changes are separate
--- hunks: b.txt at line 5, a.txt at lines 16 and 23.
+-- git's path sort lists lib/ before lua/.
 assert_eq(labels(tree_buf), {
   'dir lib/',
   'block lib/b.txt',
-  'hunk 5',
   'dir lua/',
   'block lua/a.txt',
-  'hunk 16',
-  'hunk 23',
-}, 'fixture rows: two files, three hunks')
+}, 'fixture rows: two files, one row each')
 
 local function feed(keys)
   vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(keys, true, false, true), 'x', false)
@@ -184,62 +178,42 @@ local function worktree_diff(path)
 end
 
 -- ------------------------------------------------------------------
--- `<space>` on a hunk stages that `@@` section and nothing else.
+-- `<space>` on a file row stages the whole block — both of a.txt's hunks at
+-- once, since the tree no longer has a row per hunk to stage individually.
 -- ------------------------------------------------------------------
 assert_eq(index_diff('lua/a.txt'), '', 'nothing staged yet')
+assert_eq(index_diff('lib/b.txt'), '', 'nothing staged yet')
 
--- Row 6 = a.txt's first hunk (`line2!CHANGED`).
-go(tree_win, 6)
+-- Row 2 = lib/b.txt.
+go(tree_win, 2)
 feed('<space>')
 
 tree_win, tree_buf = current_tree()
 assert_true(tree_win ~= nil, 'tree rebuilt after staging')
 
-local staged_a = index_diff('lua/a.txt')
-assert_true(staged_a:find('line2!CHANGED') ~= nil, 'hunk 1 staged (line2!CHANGED)')
-assert_true(staged_a:find('line20!CHANGED') == nil, 'hunk 2 not staged yet')
-local left_a = worktree_diff('lua/a.txt')
-assert_true(left_a:find('line2!CHANGED') == nil, 'line2!CHANGED no longer unstaged')
-assert_true(left_a:find('line20!CHANGED') ~= nil, 'line20!CHANGED still unstaged')
+assert_true(index_diff('lib/b.txt'):find('B') ~= nil, 'whole b.txt staged')
+assert_eq(worktree_diff('lib/b.txt'), '', 'b.txt fully staged: nothing left unstaged')
+assert_eq(index_diff('lua/a.txt'), '', 'a.txt untouched')
 
--- The refresh re-rendered the tree: a.txt now has one hunk, and the cursor
--- sits on the same row index — now hunk 2 (`line20!CHANGED`), so space walks
--- the remaining hunks.
+-- b.txt (and its now-empty lib/ group) left the tree entirely; the cursor
+-- lands on the next file, lua/a.txt, so space keeps walking the remaining
+-- files.
 assert_eq(labels(tree_buf), {
-  'dir lib/',
-  'block lib/b.txt',
-  'hunk 5',
   'dir lua/',
   'block lua/a.txt',
-  'hunk 16',
-}, 'tree rebuilt: hunk 1 gone, hunk 2 remains (now the only hunk of a.txt)')
-assert_eq(vim.api.nvim_win_get_cursor(tree_win)[1], 6, 'cursor index keeps the next hunk')
+}, 'lib/ left the tree once its only file staged')
+assert_eq(vim.api.nvim_win_get_cursor(tree_win)[1], 2, 'cursor index keeps the next file')
 
+go(tree_win, 2) -- lua/a.txt
 feed('<space>')
 tree_win, tree_buf = current_tree()
-local staged_a2 = index_diff('lua/a.txt')
-assert_true(staged_a2:find('line20!CHANGED') ~= nil, 'hunk 2 staged too')
+local staged_a = index_diff('lua/a.txt')
+assert_true(staged_a:find('line2!CHANGED') ~= nil, "a.txt's first change staged")
+assert_true(staged_a:find('line20!CHANGED') ~= nil, "a.txt's second change staged too (one file, one press)")
 assert_eq(worktree_diff('lua/a.txt'), '', 'a.txt fully staged: nothing left unstaged')
--- a.txt left the tree entirely; lib/ is untouched.
-assert_eq(labels(tree_buf), {
-  'dir lib/',
-  'block lib/b.txt',
-  'hunk 5',
-}, 'fully staged file left the tree')
-assert_eq(index_diff('lib/b.txt'), '', 'b.txt untouched')
-
--- ------------------------------------------------------------------
--- A file row stages the whole block.
--- ------------------------------------------------------------------
-go(tree_win, 2) -- lib/b.txt
-feed('<space>')
-tree_win, tree_buf = current_tree()
-assert_true(index_diff('lib/b.txt'):find('B') ~= nil, 'whole b.txt staged')
-assert_eq(worktree_diff('lib/b.txt'), '', 'b.txt fully staged')
-assert_true(index_diff('lua/a.txt'):find('line2!CHANGED') ~= nil, 'a.txt staged changes stay staged')
 
 -- Everything staged: the tree has nothing left (open_tree with zero rows
--- leaves it closed, so current_tree may find no tree at all).
+-- leaves it closed, so current_tree finds no tree at all).
 assert_eq(labels(tree_buf or 0), {}, 'nothing left in the tree')
 
 -- ------------------------------------------------------------------
@@ -264,16 +238,13 @@ local src_win2 = vim.api.nvim_get_current_win()
 Diff.open_tree()
 local tree_win2 = vim.api.nvim_get_current_win()
 local tree_buf2 = vim.api.nvim_win_get_buf(tree_win2)
--- lua/ (a.txt + c.txt), lib/ (b.txt now clean? no — b.txt was fully staged,
+-- lua/ (a.txt + c.txt), lib/ untouched by this diff (b.txt was fully staged,
 -- so the fresh diff has only lua/).
 assert_eq(labels(tree_buf2), {
   'dir lua/',
   'block lua/a.txt',
-  'hunk 5',
-  'hunk 12',
   'block lua/c.txt',
-  'hunk 23',
-}, 'one group with two files')
+}, 'one group with two files, one row each')
 
 go(tree_win2, 1) -- the lua/ header
 feed('<space>')

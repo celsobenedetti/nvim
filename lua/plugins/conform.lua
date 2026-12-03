@@ -38,7 +38,9 @@ return {
         end
 
         return {
-          lsp_format = 'fallback',
+          -- never delegate to an LSP formatter (e.g. tsc); only run the
+          -- formatters configured below
+          lsp_format = 'never',
           timeout_ms = 500,
         }
       end,
@@ -51,6 +53,7 @@ return {
         go = { 'goimports', 'gofmt' },
         html = { 'prettier' },
         javascript = fmt_js,
+        javascriptreact = fmt_js,
         json = fmt_js,
         lua = { 'stylua' },
         odin = { 'odinfmt' },

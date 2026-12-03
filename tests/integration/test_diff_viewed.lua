@@ -1,8 +1,8 @@
 -- Integration test (real nvim, headless): the DiffTree "viewed" marks —
 -- `<space>` / lib.Diff.tree_toggle_viewed. Covers the propagation between a
--- file and its hunks (and a directory and its files), the extmark the mark
--- paints, the fold a viewed file collapses into on both sides, and that the
--- flags survive closing and reopening the sidebar.
+-- file and its directory group, the extmark the mark paints, the fold a
+-- viewed file collapses into in the diff buffer, and that the flags survive
+-- closing and reopening the sidebar.
 --
 -- Run via `make test-integration` (nvim --headless -u NONE -l).
 
@@ -28,7 +28,7 @@ vim.treesitter.language.register('diff', 'git')
 _G.lib = require('lib')
 local Diff = require('lib.Diff')
 
--- Two files in two directories: `lua/a.lua` with two hunks, `b.txt` with one.
+-- Two files in two directories: `lua/a.lua` and `b.txt`.
 local buf = vim.api.nvim_create_buf(false, true)
 vim.api.nvim_buf_set_lines(buf, 0, -1, false, {
   'diff --git a/lua/a.lua b/lua/a.lua', -- 1  block 1
@@ -71,22 +71,16 @@ Diff.open_tree()
 local tree_win = vim.api.nvim_get_current_win()
 local tree_buf = vim.api.nvim_win_get_buf(tree_win)
 
--- Row layout (both dir groups, both files, all three hunks):
---   1 dir  lua/
---   2 block lua/a.lua      (patch line 1)
---   3 hunk  @@ -1,2 +1,2 @@ (patch line 5)
---   4 hunk  @@ -5,1 +5,1 @@ (patch line 9)
---   5 dir  ./
---   6 block b.txt          (patch line 12)
---   7 hunk  @@ -1 +1 @@     (patch line 16)
+-- Row layout, one row per file (hunks stay in the diff buffer):
+--   1 dir   lua/
+--   2 block lua/a.lua (patch line 1)
+--   3 dir   ./
+--   4 block b.txt     (patch line 12)
 assert_eq(vim.api.nvim_buf_get_lines(tree_buf, 0, -1, false), {
   ' lua/',
   ' M a.lua   +2 -2',
-  '   @@ -1,2 +1,2 @@',
-  '   @@ -5,1 +5,1 @@ function bar()',
   ' ./',
   ' M b.txt   +1 -1',
-  '   @@ -1 +1 @@',
 }, 'fixture rows')
 
 local VIEWED_NS = vim.api.nvim_get_namespaces()['lib.diff.tree.viewed']
@@ -138,17 +132,16 @@ vim.wo[src_win].foldlevel = 99
 assert_eq(marked(), {}, 'nothing is viewed to begin with')
 
 -- ------------------------------------------------------------------
--- A hunk at a time: the file follows once every hunk of it is viewed.
+-- A file row decides itself; its group follows once every file in it is.
 -- ------------------------------------------------------------------
-toggle(3)
-assert_eq(marked(), { 3 }, 'the first hunk alone is viewed')
-assert_eq(src_foldclosed(1), -1, 'a half-reviewed file does not collapse')
-
-toggle(4)
+toggle(2)
 -- Row 1 is the `lua/` header: its only file is viewed, so the group is too.
-assert_eq(marked(), { 1, 2, 3, 4 }, 'the last hunk of a file marks the file, and its group')
+assert_eq(marked(), { 1, 2 }, 'the file is viewed, and its single-file group with it')
 assert_eq(src_foldclosed(1), 1, "and folds the file's section in the diff")
-assert_eq(tree_foldclosed(2), 2, 'and its row in the tree')
+-- The tree owns no fold of its own for a file row (only a directory header
+-- does), so nothing there mirrors the fold — pressing `<space>` on `lua/`
+-- itself (below) is how the tree's own fold closes.
+assert_eq(tree_foldclosed(2), -1, 'the tree row itself has no fold to close')
 
 -- The mark itself: the glyph replaces the row's blank gutter cell (real text,
 -- so a closed fold still shows it), and the rest of the line is dimmed.
@@ -175,66 +168,35 @@ local tree_ns = vim.api.nvim_get_namespaces()['lib.diff.tree']
 local status = vim.api.nvim_buf_get_extmarks(tree_buf, tree_ns, { 1, 0 }, { 1, -1 }, { details = true })[1]
 assert_eq({ status[3], status[4].end_col }, { #ICON, #ICON + 1 }, 'the status letter mark moved with the text')
 
--- Unmarking a single hunk clears its file again, and reopens both folds.
-toggle(3)
-assert_eq(marked(), { 4 }, 'unviewing one hunk unviews its file')
-assert_eq({ src_foldclosed(1), tree_foldclosed(2) }, { -1, -1 }, 'and reopens the file on both sides')
-
--- ------------------------------------------------------------------
--- A file row carries its hunks with it.
--- ------------------------------------------------------------------
+-- Unmarking the file clears its group too, and reopens the diff fold.
 toggle(2)
-assert_eq(marked(), { 1, 2, 3, 4 }, 'a file row marks the file, every hunk, and its group')
-assert_eq({ src_foldclosed(1), tree_foldclosed(2) }, { 1, 2 }, 'and collapses it')
-
-toggle(2)
-assert_eq(marked(), {}, 'and clears all of them again')
-assert_eq({ src_foldclosed(1), tree_foldclosed(2) }, { -1, -1 }, 'and reopens it')
+assert_eq(marked(), {}, 'unviewing the file unviews its group')
+assert_eq(src_foldclosed(1), -1, 'and reopens it')
 
 -- ------------------------------------------------------------------
 -- A dir header does its whole group; a group is viewed when its files are.
 -- ------------------------------------------------------------------
 toggle(1)
-assert_eq(marked(), { 1, 2, 3, 4 }, 'the group header, its file and hunks')
+assert_eq(marked(), { 1, 2 }, 'the group header marks its (one) file too')
 assert_eq(src_foldclosed(1), 1, "the group's file collapsed")
 assert_eq(src_foldclosed(12), -1, 'the other group is untouched')
 
-toggle(6)
-assert_eq(marked(), { 1, 2, 3, 4, 5, 6, 7 }, "the second group's header follows its only file")
+toggle(3)
+assert_eq(marked(), { 1, 2, 3, 4 }, "the second group's header marks its only file")
 assert_eq(src_foldclosed(12), 12, 'and that file collapsed too')
 
-toggle(5)
-assert_eq(marked(), { 1, 2, 3, 4 }, 'toggling a fully viewed group clears it')
-assert_eq(src_foldclosed(12), -1, 'and reopens its files')
+toggle(1)
+assert_eq(marked(), { 3, 4 }, 'toggling a fully viewed group clears it')
+assert_eq(src_foldclosed(1), -1, 'and reopens its file')
+
+toggle(3)
+assert_eq(marked(), {}, 'clearing the other group too leaves nothing viewed')
+assert_eq(src_foldclosed(12), -1, 'and reopens that file')
 
 -- ------------------------------------------------------------------
--- The same flags in the diff buffer: a sign on every viewed hunk's `@@`
--- header, and the file's flag as a chunk of lib.diff_filepath's bar.
+-- The file flag rides in lib.diff_filepath's bar as one of its chunks.
 -- ------------------------------------------------------------------
-local SRC_NS = vim.api.nvim_get_namespaces()['lib.diff.viewed']
-assert_true(SRC_NS ~= nil, 'the diff-buffer viewed namespace exists')
-
----{patch line, sign, hl} per viewed-hunk mark in the diff buffer.
-local function src_marks()
-  local out = {}
-  for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, SRC_NS, 0, -1, { details = true })) do
-    out[#out + 1] = { m[2] + 1, m[4].sign_text, m[4].sign_hl_group, m[4].hl_group, m[4].end_col }
-  end
-  table.sort(out, function(a, b)
-    return a[1] < b[1]
-  end)
-  return out
-end
-
--- `lua/a.lua`'s two hunks are viewed (patch lines 5 and 9), `b.txt`'s is not.
--- The sign comes back padded to the sign column's two cells.
-local SIGN = ICON .. ' '
-assert_eq(src_marks(), {
-  { 5, SIGN, 'DiffViewedSign', 'DiffViewed', #'@@ -1,2 +1,2 @@' },
-  { 9, SIGN, 'DiffViewedSign', 'DiffViewed', #'@@ -5,1 +5,1 @@ function bar()' },
-}, "a sign on each viewed hunk's @@ header, dimmed to the end of that line only")
-
--- The file rides in its bar instead: the same glyph as the first chunk.
+toggle(2) -- mark lua/a.lua again
 local bar_ns = vim.api.nvim_get_namespaces()['nvim.diff_filepath']
 local function bar_chunks(row)
   local m = vim.api.nvim_buf_get_extmarks(buf, bar_ns, { row, 0 }, { row, -1 }, { details = true })[1]
@@ -261,9 +223,7 @@ assert_eq(Diff.file_viewed(buf, 'b.txt'), false, 'and its absence')
 -- ------------------------------------------------------------------
 assert_eq(vim.b[buf].diff_tree_viewed, {
   ['f:lua/a.lua'] = true,
-  ['h:lua/a.lua:5'] = true,
-  ['h:lua/a.lua:9'] = true,
-}, 'state stored per file / per hunk on the diff buffer')
+}, 'state stored per file on the diff buffer')
 
 vim.api.nvim_set_current_win(tree_win)
 feed('s') -- close
@@ -273,14 +233,11 @@ vim.api.nvim_set_current_win(src_win)
 Diff.open_tree()
 local reopened = vim.api.nvim_get_current_buf()
 assert_true(reopened ~= tree_buf, 'a fresh tree buffer')
-assert_eq(marked(reopened), { 1, 2, 3, 4 }, 'the marks are repainted when the tree reopens')
-assert_eq(#src_marks(), 2, 'and the diff buffer still carries its hunk signs')
+assert_eq(marked(reopened), { 1, 2 }, 'the marks are repainted when the tree reopens')
 
 -- Clearing a flag clears both surfaces.
-vim.api.nvim_set_current_win(vim.api.nvim_get_current_win())
 vim.api.nvim_win_set_cursor(0, { 2, 0 })
 feed('<space>')
-assert_eq(src_marks(), {}, 'unviewing the file drops its hunk signs')
 assert_eq(bar_chunks(0), {
   { 'lua/a.lua', 'DiffFileBarHoverPath' },
   { ' +2', 'DiffFileBarAdd' },

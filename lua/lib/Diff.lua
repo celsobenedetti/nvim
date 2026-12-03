@@ -632,15 +632,16 @@ end
 
 -- ---------------------------------------------------------------------------
 -- Diff tree sidebar: an InspectTree-like outline of a `filetype=git` diff
--- buffer on the left, in three levels — a directory group header per parent
--- dir (`lua/lib/`), the files changed in it (` M <icon> Diff.lua   +40 -8`,
--- basename only, summary three spaces behind it), and each file's `hunk`s
--- (`@@` lines).
+-- buffer on the left, in two levels — a directory group header per parent dir
+-- (`lua/lib/`) and the files changed in it (` M <icon> Diff.lua   +40 -8`,
+-- basename only, summary three spaces behind it). One row per file: hunks
+-- stay inside the diff buffer, walked with M.goto_node('hunk', ...)
+-- (`]]`/`[[`), never shown in the sidebar.
 -- Focus (CursorMoved) parks the section at the top of the diff window (folds
 -- are left as they are); <CR> jumps there; J/K scroll the diff from here; the diff buffer's own cursor keeps
 -- the tree in sync (bidirectional, painting the matching row while the diff
 -- window is focused). Native expr folding matches the levels: a
--- directory folds away its files, a file its hunks. `<space>` flags a row as
+-- directory folds away its files. `<space>` flags a row as
 -- viewed (GitHub's review checkbox) and collapses a file once it is.
 -- ---------------------------------------------------------------------------
 
@@ -650,23 +651,12 @@ local TREE_NS = vim.api.nvim_create_namespace('lib.diff.tree')
 ---sync autocmd can sit that tick out (see M.tree_scroll).
 local scrolling = false
 
----Marks the hovered row's section in the *diff* buffer — currently a hunk
----row's `@@` header line. Its own namespace, so clearing it can never reach
----TREE_NS's row colours in the tree buffer.
-local HOVER_NS = vim.api.nvim_create_namespace('lib.diff.tree.hover')
-
 ---Colours the rows flagged as reviewed (`<space>`, M.tree_toggle_viewed). Its
 ---own namespace, so repainting them never touches TREE_NS's row colours.
 local VIEWED_NS = vim.api.nvim_create_namespace('lib.diff.tree.viewed')
 
----The same flags mirrored into the *diff* buffer: a sign on every viewed
----hunk's `@@` header. The file flags ride in lib.diff_filepath's bar instead
----(M.file_viewed) — no second extmark can restyle that overlay's virt_text.
-local SRC_VIEWED_NS = vim.api.nvim_create_namespace('lib.diff.viewed')
-
 ---Marks the DiffTree row the *diff buffer's* cursor is in, painted while the
----diff window is focused — the reverse of HOVER_NS (which paints the diff
----buffer's section while the tree is focused). Cursorline only draws in the
+---diff window is focused. Cursorline only draws in the
 ---focused window, so reading the diff would otherwise leave the sidebar's
 ---rows visually static even though the tree cursor tracks along. Its own
 ---namespace, so repainting it never touches TREE_NS's row colours or
@@ -928,9 +918,10 @@ M.open_cursor_file = function()
   open_file(vim.api.nvim_get_current_buf(), vim.fn.line('.'))
 end
 
----Three levels of rows for the diff tree sidebar, in one flat list: a `dir`
----group header per parent directory, the `block` (file) rows of that
----directory under it, and each block's `hunk` rows under that.
+---Two levels of rows for the diff tree sidebar, in one flat list: a `dir`
+---group header per parent directory, and the `block` (file) rows of that
+---directory under it. One row per file — hunks stay inside the diff buffer,
+---walked with M.goto_node('hunk', ...), never shown here.
 ---
 ---Files are grouped by `dir_of(path)` in first-appearance order, and each
 ---group keeps document order. Grouping by key rather than by consecutive runs
@@ -938,13 +929,12 @@ end
 ---`a/c.txt` would otherwise open `a/` twice.
 ---
 ---Every row carries:
---- * `lnum` — the 1-based jump target: a block's `diff --git` header, a hunk's
----   `@@` header, and for a dir its first file's header (hover, `<CR>`).
---- * `range` — the node's 0-based span, used for containment
----   (M.tree_row_containing) and for hover's unfold; a dir borrows its first
----   file's.
---- * `path` — the full path, on hunk rows too, so file-scoped actions (`ga`)
----   work from either row kind.
+--- * `lnum` — the 1-based jump target: a block's `diff --git` header, and for
+---   a dir its first file's header (hover, `<CR>`).
+--- * `range` — the node's 0-based span (its hunks included), used for
+---   containment (M.tree_row_containing) and for hover's unfold; a dir
+---   borrows its first file's.
+--- * `path` — the full path.
 ---
 ---Block rows add the display bits (`name` basename, `dir`, `status`, `icon` +
 ---`icon_hl`, `summary`); dir rows add `blocks`, the header line of every file
@@ -956,8 +946,7 @@ M.tree_rows = function(bufnr)
   local root = tree:root()
   local stats = block_stats(root, bufnr)
 
-  -- Pass 1: one entry per file section, in document order, carrying its own
-  -- hunk rows (emitted right behind it in pass 2).
+  -- Pass 1: one entry per file section, in document order.
   local files = {}
   local function walk(node)
     for child in node:iter_children() do
@@ -965,20 +954,6 @@ M.tree_rows = function(bufnr)
         local path = block_path(child, bufnr)
         local s = stats[child:start()]
         local icon, icon_hl = file_icon(path)
-        local hunks = {}
-        for _, hunk in ipairs(collect_nodes(child, 'hunk')) do
-          local text, location = hunk_location(hunk, bufnr)
-          hunks[#hunks + 1] = {
-            kind = 'hunk',
-            lnum = hunk:start() + 1,
-            text = text,
-            -- The `@@` header's own span: what hover highlights.
-            location = location,
-            -- Its block's path: file actions (`ga`) work from a hunk row too.
-            path = path,
-            range = { hunk:range() },
-          }
-        end
         files[#files + 1] = {
           kind = 'block',
           lnum = child:start() + 1,
@@ -990,7 +965,6 @@ M.tree_rows = function(bufnr)
           icon_hl = icon_hl,
           summary = summary_text(s and s.adds or 0, s and s.dels or 0),
           range = { child:range() },
-          hunks = hunks,
         }
       else
         walk(child)
@@ -999,7 +973,7 @@ M.tree_rows = function(bufnr)
   end
   walk(root)
 
-  -- Pass 2: group header, then that group's files with their hunks.
+  -- Pass 2: group header, then that group's files.
   local order, groups = {}, {}
   for _, f in ipairs(files) do
     if not groups[f.dir] then
@@ -1024,39 +998,24 @@ M.tree_rows = function(bufnr)
       blocks = lnums,
     }
     for _, f in ipairs(members) do
-      local hunks = f.hunks
-      -- Dropped once emitted: the rows round-trip through `vim.b` (open_tree),
-      -- no need to carry a second copy of every hunk row in there.
-      f.hunks = nil
       rows[#rows + 1] = f
-      for _, h in ipairs(hunks) do
-        rows[#rows + 1] = h
-      end
     end
   end
   return rows
 end
 
----Foldexpr for the tree window (`foldmethod=expr`): three levels mirroring the
----rows. A dir header opens level 1, so `zc` on it hides the whole directory; a
----file row opens level 2 when it has hunks, so `zc` on it hides just those;
----hunk rows sit at level 2. A file without hunks (binary/rename) is a plain
----line inside its group. 'foldlevel' 0/1/2 is therefore dirs / dirs+files /
----everything.
+---Foldexpr for the tree window (`foldmethod=expr`): two levels mirroring the
+---rows. A dir header opens level 1, so `zc` on it hides the whole directory;
+---file rows sit at that same level — they own no fold of their own here, a
+---file's hunks never being shown in the tree. 'foldlevel' 0/1 is therefore
+---dirs / everything.
 M.tree_foldexpr = function()
   local rows = vim.b.diff_tree_rows
   local r = rows and rows[vim.v.lnum]
   if not r then
     return '0'
   end
-  if r.kind == 'dir' then
-    return '>1'
-  end
-  if r.kind == 'block' then
-    local next = rows[vim.v.lnum + 1]
-    return (next and next.kind == 'hunk') and '>2' or '1'
-  end
-  return '2'
+  return r.kind == 'dir' and '>1' or '1'
 end
 
 ---Default sidebar width, for the first open of a buffer. The text column
@@ -1120,16 +1079,12 @@ end
 ---   directory being the header above it, and the summary three spaces behind
 ---   the name. The name is truncated (against `text_width`, so a resized
 ---   sidebar gives it more room) only when the pair would overflow.
---- * hunk — the `@@` line, indented under its file.
 ---@param row table
 ---@param text_width integer cells available (the sidebar minus its last cell)
 ---@return string
 local function render_row(row, text_width)
   if row.kind == 'dir' then
     return ' ' .. row.dir
-  end
-  if row.kind == 'hunk' then
-    return '   ' .. row.text
   end
   local icon = row.icon ~= '' and (row.icon .. ' ') or ''
   local label = ' ' .. row.status .. ' ' .. icon .. row.name
@@ -1144,15 +1099,16 @@ local function render_row(row, text_width)
   return fit(label, text_width - 3 - vim.fn.strwidth(summary)) .. '   ' .. summary
 end
 
----Tree row (1-based) whose range contains the given 0-based source row,
----preferring the deepest (a hunk over its enclosing block), or nil.
+---Tree row (1-based) whose range contains the given 0-based source row, or
+---nil. A file's range covers its hunks too, so a source row anywhere in its
+---section (headers or any of its hunks alike) maps to that one file row.
 ---@param rows table[]
 ---@param srow integer
 ---@return integer?
 M.tree_row_containing = function(rows, srow)
   for i = #rows, 1, -1 do
     -- Dir headers borrow their first file's range; that file's own row comes
-    -- later in the list, so it is the deeper match this returns.
+    -- later in the list, so it is the deeper (and only) match this returns.
     if rows[i].kind ~= 'dir' then
       local start_row, _, end_row = unpack(rows[i].range)
       if srow >= start_row and srow <= end_row then
@@ -1232,8 +1188,7 @@ end
 
 ---Repaint the DiffTree's active-row mark: the tree row the *diff buffer's*
 ---cursor is in, so the sidebar shows which section you are on even while the
----diff window (not the tree) is focused — the mirror of hover, which marks the
----diff buffer's section while the tree is focused (HOVER_NS). Painted only
+---diff window (not the tree) is focused. Painted only
 ---while the user is actually in the diff window; with the tree focused its own
 ---cursorline marks the row, so the extmark would only double it up. Cleared
 ---too when the diff cursor leaves every tree row (e.g. a `:Git log -p` commit
@@ -1305,8 +1260,7 @@ local function jump_to_row(tree_buf)
 end
 
 ---`ga` in the tree: stage the row's file through lib.git.add (the same flow
----as `ga` in a normal buffer or in the patch buffer itself). Hunk rows carry
----their block's path, so either row kind stages the whole file. Focus moves
+---as `ga` in a normal buffer or in the patch buffer itself). Focus moves
 ---to the diff window first, so fugitive's interactive `Git add -p` split
 ---opens there rather than inside the 30-column sidebar. Exposed for the
 ---headless test.
@@ -1324,8 +1278,8 @@ M.tree_stage = function(tree_buf)
 end
 
 ---`gf` in the tree: open the row's file at the line its section points at — a
----hunk row lands on that hunk's first new line, a file or dir row on line 1
----(their `lnum` is a `diff --git` header). Exposed for the headless test.
+---file or dir row on line 1 (their `lnum` is a `diff --git` header). Exposed
+---for the headless test.
 ---@param tree_buf integer
 M.tree_open_file = function(tree_buf)
   local r = row_under_cursor(tree_buf)
@@ -1342,7 +1296,7 @@ end
 --- * line-scoped (`za zA zc zC zo zO`) — act on the row's section. `close`
 ---   picks the direction, `toggle` derives it from the current state, `bang`
 ---   is `:foldopen!`/`:foldclose!` (recursive, so a file row also folds its
----   hunks' own folds).
+---   hunks' own folds in the diff buffer, which never show as rows here).
 --- * window-wide (`zR zM zr zm`) — only move the window's 'foldlevel', so
 ---   they are cursor-independent and can be forwarded verbatim (with a count:
 ---   `3zm`).
@@ -1379,11 +1333,12 @@ end
 ---
 ---Line-scoped commands use the range form (`:{lnum}foldclose`), which acts on
 ---a line without moving the diff window's cursor — unlike `normal! zc`. A file
----row folds its whole `diff --git` block, a hunk row its `@@` section, and a
----directory header every block in its group. Dir and file rows mirror the new
----state onto their own fold here (see M.tree_foldexpr), so a closed directory
----hides its files and a closed file its hunk rows; hunk rows have no tree fold
----to mirror.
+---row folds its whole `diff --git` block (its hunks included, recursively with
+---the bang variants) in the diff buffer, and a directory header every block in
+---its group. Only the dir row mirrors the new state onto its own fold here
+---(see M.tree_foldexpr): a closed directory hides its files, but a file row
+---owns no fold of its own in the tree to mirror onto — the diff buffer is the
+---only place its hunks ever fold.
 ---
 ---Window-wide commands re-run in the tree window as well: `zM` collapses the
 ---tree to one row per directory (the diff itself to one line per file — the
@@ -1446,9 +1401,6 @@ M.tree_fold = function(tree_buf, key)
       vim.notify('DiffTree: no fold at that section', vim.log.levels.INFO)
       return nil
     end
-    -- foldclosed() reports the *innermost closed* fold's start line, so a hunk
-    -- inside an already-closed block reads as closed and toggles that block
-    -- open — exactly what `za` on the hunk's line would do.
     local close = spec.close
     if spec.toggle then
       close = vim.fn.foldclosed(r.lnum) == -1
@@ -1459,59 +1411,44 @@ M.tree_fold = function(tree_buf, key)
     return close
   end)
 
-  if closed == nil then
-    return nil
-  end
-
-  -- Mirror onto the tree (hunk rows have no fold here, see M.tree_foldexpr).
-  if r.kind == 'block' then
-    mirror_fold(tree_lnum, closed, (closed and 'foldclose' or 'foldopen') .. (spec.bang and '!' or ''))
-  end
+  -- A file row owns no fold in the tree (see M.tree_foldexpr), so there is
+  -- nothing here left to mirror onto: the fold just worked in the diff buffer.
   return closed
 end
 
 -- ---------------------------------------------------------------------------
--- Viewed rows: a GitHub-review-style "I have looked at this" flag per file and
--- per hunk, toggled with `<space>` in the tree. The state lives on the *diff*
+-- Viewed rows: a GitHub-review-style "I have looked at this" flag per file,
+-- toggled with `<space>` in the tree. The state lives on the *diff*
 -- buffer (`vim.b.diff_tree_viewed`), so closing and reopening the sidebar keeps
 -- every mark and a fresh `:Diff` starts clean.
 -- ---------------------------------------------------------------------------
 
----Put a file section into `closed` on both sides at once: its `diff --git`
----block in the diff buffer and its own row in the tree — the pair `zc` / `zo`
----moves on that row (M.tree_fold), with the same guards. A section that has no
----fold at all (folds off) is skipped, and one already in the wanted state is
----left alone: `:foldclose` on a closed fold climbs to the *enclosing* one.
----`mirror` is false for a file with no hunk rows: it starts no fold in the
----tree (M.tree_foldexpr), so folding its line would close its whole directory.
+---Put a file's `diff --git` block into `closed` in the diff buffer — the pair
+---`zc` / `zo` moves on its row (M.tree_fold), with the same guard: a section
+---with no fold at all (folds off) is skipped, and one already in the wanted
+---state is left alone (`:foldclose` on a closed fold climbs to the *enclosing*
+---one). The tree owns no fold of its own for a file row (only a directory
+---header does), so there is nothing to mirror back onto it.
 ---@param src_win integer
----@param tree_lnum integer the file's row in the tree
 ---@param block_lnum integer its `diff --git` line in the diff buffer
 ---@param closed boolean
----@param mirror boolean whether the tree row owns a fold of its own
-local function fold_block(src_win, tree_lnum, block_lnum, closed, mirror)
+local function fold_block(src_win, block_lnum, closed)
   local cmd = closed and 'foldclose' or 'foldopen'
   vim.api.nvim_win_call(src_win, function()
     if vim.fn.foldlevel(block_lnum) ~= 0 and (vim.fn.foldclosed(block_lnum) == -1) == closed then
       pcall(vim.cmd, string.format('%d%s', block_lnum, cmd))
     end
   end)
-  if mirror then
-    mirror_fold(tree_lnum, closed, cmd)
-  end
 end
 
----Key a row's viewed flag is stored under: a file by its path, a hunk by its
----path plus the patch line of its `@@` header (unique for as long as the
----buffer lives, which is exactly how long the flags do). Dir headers have no
----key — a group is viewed when every file in it is.
+---Key a row's viewed flag is stored under: a file by its path (unique for as
+---long as the buffer lives, which is exactly how long the flags do). Dir
+---headers have no key — a group is viewed when every file in it is.
 ---@param row table
 ---@return string?
 local function viewed_key(row)
   if row.kind == 'block' then
     return 'f:' .. row.path
-  elseif row.kind == 'hunk' then
-    return 'h:' .. row.path .. ':' .. row.lnum
   end
   return nil
 end
@@ -1523,22 +1460,6 @@ end
 local function viewed_state(src_buf)
   local state = vim.b[src_buf].diff_tree_viewed
   return type(state) == 'table' and state or {}
-end
-
----Indices of the `hunk` rows belonging to the file row at `idx` — they follow
----it directly (M.tree_rows).
----@param rows table[]
----@param idx integer
----@return integer[]
-local function hunk_indices(rows, idx)
-  local out = {}
-  for i = idx + 1, #rows do
-    if rows[i].kind ~= 'hunk' then
-      break
-    end
-    out[#out + 1] = i
-  end
-  return out
 end
 
 ---Indices of the `block` rows in the group a dir header opens (up to the next
@@ -1559,21 +1480,7 @@ local function group_indices(rows, idx)
   return out
 end
 
----The file row a row belongs to: itself for a `block`, the file above it for a
----`hunk`.
----@param rows table[]
----@param idx integer
----@return integer?
-local function block_index(rows, idx)
-  for i = idx, 1, -1 do
-    if rows[i].kind == 'block' then
-      return i
-    end
-  end
-  return nil
-end
-
----Is the row at `idx` viewed? Files and hunks carry their own flag; a dir
+---Is the row at `idx` viewed? A file row carries its own flag; a dir
 ---header is derived — viewed when every file of its group is (and never when
 ---it has none).
 ---@param rows table[]
@@ -1656,61 +1563,27 @@ M.file_viewed = function(bufnr, path)
   return viewed_state(bufnr)['f:' .. path] == true
 end
 
----Mirror the flags into the diff buffer: a `` in the sign column of every
----viewed hunk's `@@` header, and that header line dimmed — the same pair of
----groups the tree row uses, so both surfaces read alike. 'signcolumn' is `yes`
----globally, so the column is already reserved and the sign shifts nothing.
----
----The file flags are not painted here: their header line belongs to
----lib.diff_filepath's bar, whose virt_text no later extmark can restyle, so the
----mark is a chunk of that bar instead (M.file_viewed) and this re-renders it.
+---Mirror the flags into the diff buffer: the file flags ride in
+---lib.diff_filepath's bar, as one of its chunks (M.file_viewed) — its virt_text
+---is one overlay extmark that nothing else can restyle after the fact, so this
+---re-renders the whole bar rather than layering a mark over it.
 ---@param src_buf integer patch buffer
----@param rows table[] its tree rows (M.tree_rows)
-local function paint_viewed_src(src_buf, rows)
-  if not vim.api.nvim_buf_is_loaded(src_buf) then
-    return
+local function paint_viewed_src(src_buf)
+  if vim.api.nvim_buf_is_loaded(src_buf) then
+    filepath_bar().render(src_buf)
   end
-
-  local state = viewed_state(src_buf)
-  vim.api.nvim_buf_clear_namespace(src_buf, SRC_VIEWED_NS, 0, -1)
-  for _, r in ipairs(rows) do
-    if r.kind == 'hunk' and state[viewed_key(r)] then
-      local line = vim.api.nvim_buf_get_lines(src_buf, r.lnum - 1, r.lnum, false)[1] or ''
-      vim.api.nvim_buf_set_extmark(src_buf, SRC_VIEWED_NS, r.lnum - 1, 0, {
-        sign_text = VIEWED_ICON,
-        sign_hl_group = 'DiffViewedSign',
-        -- Only the `@@` line: the hunk's body keeps its diff colours, exactly
-        -- as the tree dims the row and not the section it stands for.
-        end_col = #line,
-        hl_group = 'DiffViewed',
-        priority = VIEWED_PRIORITY,
-      })
-    end
-  end
-
-  -- The bars carry the file flags, and a toggle may have changed one.
-  filepath_bar().render(src_buf)
 end
 
 ---`<space>` in the tree: mark the row under the cursor viewed, or clear it
----again. GitHub's review checkbox, with its propagation:
+---again. GitHub's review checkbox, with its propagation: a **file** row
+---decides itself, a **dir** header its whole group at once.
 ---
---- * a **file** row carries its hunks with it,
---- * marking the last unviewed **hunk** of a file marks the file too (and
----   unmarking any of them clears it),
---- * a **dir** header does its whole group at once.
----
----A file that just became viewed then folds shut — its row in the tree and its
----section in the diff buffer, the same pair `zc` closes — and unfolds when the
----flag is cleared, so what is left open is what is left to review.
+---A file that just became viewed then folds shut in the diff buffer — the
+---same section `zc` closes — and unfolds when the flag is cleared, so what is
+---left open is what is left to review.
 ---
 ---Returns the new flag of the row (nil when there is no row under the cursor).
 ---Exposed for the headless test.
----
----Must run with the tree window current: the fold mirroring (fold_block ->
----mirror_fold) folds the tree by `:foldclose` in the current window. The diff
----buffer's own `<space>` (M.src_row_action) wraps the call in nvim_win_call
----for exactly that.
 ---@param tree_buf integer
 ---@param idx? integer tree row (1-based), default the one under the cursor
 ---@return boolean?
@@ -1726,18 +1599,9 @@ M.tree_toggle_viewed = function(tree_buf, idx)
   local state = viewed_state(src_buf)
   local viewed = not row_viewed(rows, state, idx)
 
-  -- The file rows this press decides: the group's for a dir header, itself for
-  -- a file row, and for a hunk row the file it belongs to — whose flag follows
-  -- from its hunks rather than from `viewed`.
-  local files = {}
-  if row.kind == 'dir' then
-    files = group_indices(rows, idx)
-  elseif row.kind == 'block' then
-    files = { idx }
-  else
-    local b = block_index(rows, idx)
-    files = b and { b } or {}
-  end
+  -- The file rows this press decides: the group's for a dir header, itself
+  -- for a file row.
+  local files = row.kind == 'dir' and group_indices(rows, idx) or { idx }
 
   -- Their state before the press, so only a file that actually changed folds.
   local was = {}
@@ -1745,46 +1609,23 @@ M.tree_toggle_viewed = function(tree_buf, idx)
     was[i] = state[viewed_key(rows[i])] == true
   end
 
-  if row.kind == 'hunk' then
-    state[viewed_key(row)] = viewed or nil
-  else
-    for _, i in ipairs(files) do
-      state[viewed_key(rows[i])] = viewed or nil
-      for _, h in ipairs(hunk_indices(rows, i)) do
-        state[viewed_key(rows[h])] = viewed or nil
-      end
-    end
-  end
-
-  -- A file with hunks follows them: viewed exactly when every one of them is.
-  -- Applied to every touched file, so a `<space>` on a hunk and one on a file
-  -- can never disagree. A file without hunks keeps the flag set above.
   for _, i in ipairs(files) do
-    local hunks = hunk_indices(rows, i)
-    if #hunks > 0 then
-      local all = true
-      for _, h in ipairs(hunks) do
-        all = all and state[viewed_key(rows[h])] == true
-      end
-      state[viewed_key(rows[i])] = all or nil
-    end
+    state[viewed_key(rows[i])] = viewed or nil
   end
 
   -- `vim.b` hands back a copy, so the table has to go back in whole.
   vim.b[src_buf].diff_tree_viewed = state
   paint_viewed(tree_buf)
-  paint_viewed_src(src_buf, rows)
+  paint_viewed_src(src_buf)
 
   local src_win = tree_src_win(tree_buf)
   if src_win then
     for _, i in ipairs(files) do
       local now = state[viewed_key(rows[i])] == true
       if now ~= was[i] then
-        fold_block(src_win, i, rows[i].lnum, now, #hunk_indices(rows, i) > 0)
+        fold_block(src_win, rows[i].lnum, now)
       end
     end
-
-    fold_block(src_win, idx, row.lnum, viewed, false)
   end
 
   return viewed
@@ -1793,22 +1634,16 @@ end
 -- ---------------------------------------------------------------------------
 -- Staging from the tree: in a no-arg `:Diff` (the *unstaged* working tree,
 -- `diff_stageable`), `<space>` git-adds the row's region instead of toggling
--- the reviewed mark. The region is the hunk under the cursor for a `hunk`
--- row — its whole `@@` section (git coalesces nearby changes into one section
--- whether they look like one or not) —, the whole per-file block for a
--- `block` row, and every block in the group for a `dir` header. The patch is
--- fed to `git apply --cached`, the non-interactive equivalent of `git add -p`;
--- `ga` on the same rows still goes through lib.git.add (interactive).
+-- the reviewed mark. The region is the whole per-file block for a `block`
+-- row, and every block in the group for a `dir` header. The patch is fed to
+-- `git apply --cached`, the non-interactive equivalent of `git add -p`; `ga`
+-- on the same rows still goes through lib.git.add (interactive).
 -- ---------------------------------------------------------------------------
 
 ---The patch text for the tree row under the cursor, as `git apply --cached`
----wants it: the `diff --git`/`index`/mode/`---`/`+++` header lines through the
----first hunk, then exactly the row's own `@@` section (a hunk row), or the
----whole section (a block row), or every block of the group (a dir header).
----The hunk counts in the `@@` line match its body only when the section is
----taken whole, so a hunk patch is never a sub-slice of an `@@` block — git
----coalesces nearby changes into one section and that whole section is the
----smallest stageable region.
+---wants it: the whole per-file section — its `diff --git` header through the
+---end of its last hunk — for a block row, or every block of the group for a
+---dir header.
 ---@param tree_buf integer
 ---@param idx? integer tree row (1-based), default the one under the cursor
 ---@return string? patch nil when there is no row under the cursor
@@ -1845,27 +1680,8 @@ local function row_patch(tree_buf, idx)
       parts[#parts + 1] = block_text(bi)
     end
     return #parts > 0 and terminated(table.concat(parts, '\n')) or nil
-  elseif row.kind == 'block' then
-    return terminated(block_text(idx))
   end
-
-  local b = block_index(rows, idx)
-  if not b then
-    return nil
-  end
-  -- Headers through the `+++` line (everything before the block's first
-  -- hunk), then exactly the row's own hunk. `rows[b + 1]` is the block's
-  -- first hunk row (we are on one of its hunks; tree_rows drops the block's
-  -- own `hunks` list once the hunk rows are emitted, so the flat list is the
-  -- source of truth). Same exclusive-end arithmetic as block_text.
-  local block = rows[b]
-  local head_end = rows[b + 1].lnum - 1
-  if head_end < block.range[1] + 1 then
-    return nil
-  end
-  local head = table.concat(lines, '\n', block.range[1] + 1, head_end)
-  local body = table.concat(lines, '\n', row.lnum, row.range[3])
-  return terminated(head .. '\n' .. body)
+  return terminated(block_text(idx))
 end
 
 ---Refill a no-arg `:Diff`'s source buffer with a fresh working-tree patch
@@ -1873,7 +1689,7 @@ end
 ---opened, from the directory it diffed) and rebuild its sidebar in place, so
 ---what was just staged leaves the view. The tree window keeps its width
 ---(record_tree_ratio / tree_width) and the cursor stays on the same row index
----(clamped), so space-staging walks the remaining hunks of a file naturally.
+---(clamped), so space-staging walks the remaining files naturally.
 ---Focus ends where it started: in the tree when the press came from there,
 ---back in the diff window when it came from the diff buffer's own `<space>`.
 ---@param tree_buf integer
@@ -1926,10 +1742,10 @@ local function refill_working_tree(tree_buf, root, idx)
 end
 
 ---`<space>` in the tree of a no-arg `:Diff` (the unstaged working tree):
----stage the region under the cursor — the hunk's `@@` section for a hunk
----row, the whole file for a file row, every file of the group for a dir
----header — by feeding that patch to `git apply --cached` (the non-interactive
----equivalent of `git add -p`). Success refills the diff
+---stage the region under the cursor — the whole file for a file row, every
+---file of the group for a dir header — by feeding that patch to
+---`git apply --cached` (the non-interactive equivalent of `git add -p`).
+---Success refills the diff
 ---(refill_working_tree), so the staged region leaves the tree and the next
 ---one lands under the cursor. Exposed for the headless test.
 ---@param tree_buf integer
@@ -1964,16 +1780,10 @@ M.tree_stage_row = function(tree_buf, idx)
     return nil
   end
 
-  -- Dir rows carry no path (see M.tree_rows); the others name their file.
+  -- Dir rows carry no path (see M.tree_rows); block rows name their file.
   local what
   if row then
-    if row.kind == 'dir' then
-      what = #group_indices(rows, idx) .. ' files'
-    elseif row.kind == 'hunk' then
-      what = 'hunk in `' .. row.path .. '`'
-    else
-      what = '`' .. row.path .. '`'
-    end
+    what = row.kind == 'dir' and (#group_indices(rows, idx) .. ' files') or ('`' .. row.path .. '`')
   end
   vim.notify('Diff: staged ' .. (what or 'region'), vim.log.levels.INFO)
 
@@ -1982,8 +1792,8 @@ M.tree_stage_row = function(tree_buf, idx)
 end
 
 ---`<space>` in the **diff buffer**: the same row action the tree binds, on the
----section the diff cursor sits in (the deepest one — a hunk over its file).
----Stages it in a no-arg `:Diff` (`diff_stageable`), toggles its viewed mark
+---file section the diff cursor sits in. Stages it in a no-arg `:Diff`
+---(`diff_stageable`), toggles its viewed mark
 ---otherwise, so the review flow works from either window without hopping to
 ---the sidebar. The tree holds the rows and the marks, so it has to be open;
 ---`s` toggles it from here.
@@ -1997,7 +1807,7 @@ M.src_row_action = function(src_buf)
   src_buf = src_buf == 0 and vim.api.nvim_get_current_buf() or src_buf
   local tree_win = vim.b[src_buf].diff_tree_win
   if not tree_win or not vim.api.nvim_win_is_valid(tree_win) then
-    vim.notify('Diff: no file/hunk tree open (`s` opens it)', vim.log.levels.WARN)
+    vim.notify('Diff: no file tree open (`s` opens it)', vim.log.levels.WARN)
     return nil
   end
   local tree_buf = vim.api.nvim_win_get_buf(tree_win)
@@ -2006,29 +1816,23 @@ M.src_row_action = function(src_buf)
   if not idx then
     return nil
   end
-  -- Staging switches windows (refill_working_tree rebuilds the sidebar), which
-  -- nvim_win_call forbids; it needs no window context anyway. The viewed
-  -- toggle does: its fold mirroring runs `:foldclose` in the current window,
-  -- which has to be the tree's.
   if vim.b[src_buf].diff_stageable then
     return M.tree_stage_row(tree_buf, idx)
   end
-  return vim.api.nvim_win_call(tree_win, function()
-    return M.tree_toggle_viewed(tree_buf, idx)
-  end)
+  return M.tree_toggle_viewed(tree_buf, idx)
 end
 
 ---Focus the section under the tree cursor in the diff window: park it at the
 ---top of the window (`zt`, which honours the window's 'scrolloff'). Folds are
 ---left exactly as they are — hovering is a scroll, not an edit of the fold
 ---state; `zo`/`zO` on the row is how you open one. Focus stays in the tree, so
----hover still isn't a jump. A block row also lights up
----lib.diff_filepath's overlay bar on its hover palette — the header line's
----visible pixels belong to that extmark, whose virt_text chunks no second
----extmark can restyle; a hunk row highlights its own `@@` header line (the
----`location` node) with a HOVER_NS extmark instead.
+---hover still isn't a jump. A block row (and a dir header, which parks its
+---first file) also lights up lib.diff_filepath's overlay bar on its hover
+---palette — the header line's visible pixels belong to that extmark, whose
+---virt_text chunks no second extmark can restyle, so the bar carries its own
+---hover palette instead of a mark being layered over it.
 ---Finally nvim-treesitter-context is refreshed for the diff window
----(refresh_context), so a hovered hunk keeps its `diff --git` header pinned
+---(refresh_context), so a hovered file keeps its `diff --git` header pinned
 ---above it. Exposed as M.tree_focus for the headless integration test
 ---(CursorMoved never fires under --headless).
 M.tree_focus = function(tree_buf, tree_win)
@@ -2040,24 +1844,7 @@ M.tree_focus = function(tree_buf, tree_win)
     return
   end
 
-  -- Block rows — and dir headers, which park their first file — light up that
-  -- file's bar; a hunk row drops it back to the normal palette and marks its
-  -- own `@@` header line instead (the `location` node), so both row kinds show
-  -- the same hover surface (`DiffFileBarHover` / `DiffHunkHover` share
-  -- Visual's background, see after/plugin/diff-colors.lua). The file bar has
-  -- to carry its own hover palette because no extmark can restyle another
-  -- extmark's virt_text; a hunk header is plain buffer text, so a bg-only
-  -- extmark over it is enough — and keeps the treesitter foreground.
-  filepath_bar().set_hover(src_buf, r.kind ~= 'hunk' and r.lnum - 1 or nil)
-  vim.api.nvim_buf_clear_namespace(src_buf, HOVER_NS, 0, -1)
-  if r.kind == 'hunk' and r.location then
-    local lrow, lcol, lerow, lecol = unpack(r.location)
-    vim.api.nvim_buf_set_extmark(src_buf, HOVER_NS, lrow, lcol, {
-      end_row = lerow,
-      end_col = lecol,
-      hl_group = 'DiffHunkHover',
-    })
-  end
+  filepath_bar().set_hover(src_buf, r.lnum - 1)
 
   -- The diff window's cursor has to move to the section: nvim keeps a window's
   -- cursor on screen, so a topline that would scroll it out of view is simply
@@ -2118,13 +1905,14 @@ end
 
 ---Toggle the diff tree sidebar for the current buffer: a left-side vertical
 ---split grouping the patch by parent directory — a `dir` header per directory,
----its files under it (` <status> <icon> <name>   +N -M`), and
----each file's `hunk`s (`@@` lines) under that. It opens at the width it had
+---its files under it (` <status> <icon> <name>   +N -M`). One row per file;
+---its hunks stay in the diff buffer, walked with `]]`/`[[`
+---(M.goto_node('hunk', ...)). It opens at the width it had
 ---when it was last closed for this buffer (tree_width). Focus (CursorMoved)
 ---parks the section at the top of the diff window; <CR> jumps there; `<space>`
 ---flags a row as viewed and folds a file that is; the
 ---diff buffer's own cursor keeps the tree in sync. Native expr folding follows
----the levels (`zc` on a directory hides its files, on a file its hunks).
+---the levels (`zc` on a directory hides its files).
 ---Requires the current buffer to parse
 ---as `diff` (the git->diff alias in after/plugin/autocmds.lua makes fugitive
 ---patch buffers qualify).
@@ -2173,10 +1961,10 @@ M.open_tree = function()
   vim.bo[tree_buf].filetype = 'diff-tree'
   vim.bo[tree_buf].modifiable = true
   vim.api.nvim_buf_set_lines(tree_buf, 0, -1, false, lines)
-  -- Row colours: group headers as directories, hunk rows dimmed, and on a file
-  -- row its status letter and mini.icons glyph in their own groups (the label
-  -- and summary keep the default look). The tree buffer is wiped on close, so
-  -- these marks need no explicit teardown.
+  -- Row colours: group headers as directories, and on a file row its status
+  -- letter and mini.icons glyph in their own groups (the label and summary
+  -- keep the default look). The tree buffer is wiped on close, so these marks
+  -- need no explicit teardown.
   for i, r in ipairs(rows) do
     local line = lines[i]
     local function mark(col, end_col, hl)
@@ -2190,8 +1978,6 @@ M.open_tree = function()
     end
     if r.kind == 'dir' then
       mark(0, #line, 'Directory')
-    elseif r.kind == 'hunk' then
-      mark(0, #line, 'Comment')
     else
       -- ` M name`: the letter is line[2] (1-based col 2), the glyph follows it.
       mark(1, 2, STATUS_HL[r.status])
@@ -2251,7 +2037,6 @@ M.open_tree = function()
     end
     if vim.api.nvim_buf_is_loaded(src_buf) then
       filepath_bar().set_hover(src_buf, nil)
-      vim.api.nvim_buf_clear_namespace(src_buf, HOVER_NS, 0, -1)
       vim.b[src_buf].diff_tree_win = nil
       vim.b[src_buf].diff_tree_group = nil
     end
@@ -2314,9 +2099,8 @@ M.open_tree = function()
   })
 
   -- Bidirectional: source cursor moves -> move tree cursor to the containing
-  -- section (deepest first: hunk over block), and paint that row in the tree
-  -- (ACTIVE_NS) so the sidebar shows where the diff cursor is while the diff
-  -- window has focus.
+  -- file's row, and paint that row in the tree (ACTIVE_NS) so the sidebar
+  -- shows where the diff cursor is while the diff window has focus.
   vim.api.nvim_create_autocmd('CursorMoved', {
     group = group,
     buffer = src_buf,
@@ -2361,15 +2145,14 @@ M.open_tree = function()
     end,
   })
 
-  -- Leaving the tree drops the hover marks: the block's bar back to its normal
-  -- palette, the hunk header's highlight away.
+  -- Leaving the tree drops the hover mark: the block's bar back to its normal
+  -- palette.
   vim.api.nvim_create_autocmd('BufLeave', {
     group = group,
     buffer = tree_buf,
     callback = function()
       if vim.api.nvim_buf_is_loaded(src_buf) then
         filepath_bar().set_hover(src_buf, nil)
-        vim.api.nvim_buf_clear_namespace(src_buf, HOVER_NS, 0, -1)
       end
     end,
   })

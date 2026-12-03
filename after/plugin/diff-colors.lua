@@ -38,11 +38,10 @@
 -- --                     MinusEmph (bg + fg)
 -- --   line-numbers   -> GitSignsVirtLnum, diffIndexLine
 -- --
--- -- Not delta-derived: the DiffTree hover surface (DiffFileBarHover*,
--- -- DiffHunkHover) and its reverse (DiffTreeActive — the sidebar row the diff
--- -- cursor is in) take Visual's background, so hovering a row in the sidebar or
--- -- reading the diff both read like a selection rather than a diff state. The
--- -- viewed marks
+-- -- Not delta-derived: the DiffTree hover surface (DiffFileBarHover*) and its
+-- -- reverse (DiffTreeActive — the sidebar row the diff cursor is in) take
+-- -- Visual's background, so hovering a row in the sidebar or reading the diff
+-- -- both read like a selection rather than a diff state. The viewed marks
 -- -- (DiffViewed*) do reuse the palette: line-numbers grey for the row,
 -- -- plus-style green for the  in its gutter.
 --
@@ -99,11 +98,6 @@
 --   -- stay what they mean.
 --   vim.api.nvim_set_hl(0, 'DiffFileBarHoverViewed', { bg = hover_bg, fg = p.add_fg })
 --
---   -- Same hover surface for a hovered hunk row: lib.Diff paints the `@@` header
---   -- line (the `location` node) in the diff buffer. Plain buffer text there, so
---   -- bg only — the treesitter foreground of the `@@` line stays as it is.
---   vim.api.nvim_set_hl(0, 'DiffHunkHover', { bg = hover_bg })
---
 --   -- The reverse hover: while the *diff* window is focused, lib.Diff washes the
 --   -- DiffTree row the diff cursor is in (the tree's own cursorline can't show
 --   -- it — it only draws in the focused window). Same Visual background as the
@@ -113,11 +107,10 @@
 --   -- alone.
 --   vim.api.nvim_set_hl(0, 'DiffTreeActive', { bg = hover_bg })
 --
---   -- "Viewed" marks (`<space>`, lib.Diff.tree_toggle_viewed), shared by the
---   -- sidebar row and the `@@` header + sign the diff buffer shows for it: the
---   -- text drops to delta's line-numbers grey — dimmer than the `Comment` hunk
---   -- rows already use, so a viewed hunk still reads as done — and the gutter
---   -- glyph takes plus-style green, the palette's "this is settled" colour.
+--   -- "Viewed" marks (`<space>`, lib.Diff.tree_toggle_viewed): the sidebar
+--   -- row's text drops to delta's line-numbers grey, so a viewed file still
+--   -- reads as done, and the gutter glyph takes plus-style green, the
+--   -- palette's "this is settled" colour.
 --   vim.api.nvim_set_hl(0, 'DiffViewed', { fg = p.lnum_fg })
 --   vim.api.nvim_set_hl(0, 'DiffViewedSign', { fg = p.add_fg })
 --

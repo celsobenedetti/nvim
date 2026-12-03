@@ -1,9 +1,11 @@
 -- Integration test (real nvim, headless): `<space>` in the **diff buffer**
 -- (after/ftplugin/git.lua -> lib.Diff.src_row_action), the same row action
--- the DiffTree binds. Covers staging the hunk the diff cursor sits in for a
--- no-arg `:Diff` (`diff_stageable`), that focus stays in the diff window
--- across the refresh, the viewed toggle on a non-stageable diff, and that a
--- closed tree is a no-op rather than an error.
+-- the DiffTree binds. Covers staging the whole file the diff cursor sits in
+-- (the tree has no row for any one hunk, so the smallest region `<space>`
+-- reaches from the diff buffer is a file) for a no-arg `:Diff`
+-- (`diff_stageable`), that focus stays in the diff window across the
+-- refresh, the viewed toggle on a non-stageable diff, and that a closed tree
+-- is a no-op rather than an error.
 --
 -- Run via `make test-integration` (nvim --headless -u NONE -l).
 
@@ -107,23 +109,24 @@ local function feed(keys)
   vim.wait(80)
 end
 
----The diff-buffer line inside the body of the nth hunk row of the tree: one
----past its `@@` header, so the cursor is where a reader of the patch is, not
----on a section header.
----@param tree_buf integer
+---The diff-buffer line inside the body of the nth `@@` hunk: one past its
+---header, so the cursor is where a reader of the patch is, not on a section
+---header. Found by scanning the buffer text directly (not the tree, which no
+---longer has a row per hunk).
+---@param buf integer
 ---@param n integer
 ---@return integer lnum
-local function hunk_body_line(tree_buf, n)
+local function hunk_body_line(buf, n)
   local seen = 0
-  for _, r in ipairs(vim.b[tree_buf].diff_tree_rows or {}) do
-    if r.kind == 'hunk' then
+  for i, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+    if vim.startswith(line, '@@') then
       seen = seen + 1
       if seen == n then
-        return r.lnum + 1
+        return i + 1
       end
     end
   end
-  error('no hunk row ' .. n)
+  error('no hunk header ' .. n)
 end
 
 local function tree_window()
@@ -138,19 +141,20 @@ end
 vim.o.lines = 30
 
 -- ------------------------------------------------------------------
--- Stageable diff: `<space>` on a hunk body line stages that `@@` section.
+-- Stageable diff: `<space>` on a hunk body line stages the whole file (the
+-- smallest region the tree has a row for — both of a.txt's hunks at once).
 -- ------------------------------------------------------------------
 local buf, win = open_diff(true)
 local _, tree_buf = tree_window()
 assert_true(tree_buf ~= nil, 'tree open')
 assert_eq(run('git', 'diff', '--cached', '--', 'lua/a.txt'), '', 'nothing staged yet')
 
-vim.api.nvim_win_set_cursor(win, { hunk_body_line(tree_buf, 1), 0 })
+vim.api.nvim_win_set_cursor(win, { hunk_body_line(buf, 1), 0 })
 feed('<space>')
 
 local staged = run('git', 'diff', '--cached', '--', 'lua/a.txt')
-assert_true(staged:find('line2!CHANGED') ~= nil, 'hunk 1 staged from the diff buffer')
-assert_true(staged:find('line20!CHANGED') == nil, 'hunk 2 left alone')
+assert_true(staged:find('line2!CHANGED') ~= nil, 'first hunk staged from the diff buffer')
+assert_true(staged:find('line20!CHANGED') ~= nil, 'second hunk staged too (whole file, one press)')
 
 -- The refresh rebuilds the sidebar (which ends with focus in it when pressed
 -- from the tree); from the diff buffer focus comes back to the diff window.
@@ -167,11 +171,11 @@ local _, tree_buf2 = tree_window()
 assert_true(tree_buf2 ~= nil, 'tree open for the non-stageable diff')
 assert_eq(vim.b[buf2].diff_tree_viewed, nil, 'nothing viewed yet')
 
-local body = hunk_body_line(tree_buf2, 1)
+local body = hunk_body_line(buf2, 1)
 vim.api.nvim_win_set_cursor(win2, { body, 0 })
 feed('<space>')
 
-assert_true(next(vim.b[buf2].diff_tree_viewed or {}) ~= nil, 'the hunk under the cursor is viewed')
+assert_eq(vim.b[buf2].diff_tree_viewed, { ['f:lua/a.txt'] = true }, 'the whole file is viewed, not just the hunk')
 assert_eq(vim.api.nvim_get_current_win(), win2, 'focus stayed in the diff window')
 assert_eq(vim.api.nvim_win_get_cursor(win2)[1], body, 'cursor stayed on the line (no `j` advance)')
 

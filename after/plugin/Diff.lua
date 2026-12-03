@@ -63,4 +63,4 @@ vim.api.nvim_create_user_command('DiffQf', diff_command('DiffQf', 'open_qf'), {
 -- `hunk`s (see lua/lib/Diff.lua M.open_tree). Toggle: a second call closes it.
 vim.api.nvim_create_user_command('DiffTree', function()
   lib.Diff.open_tree()
-end, { desc = 'diff: toggle file/hunk tree sidebar (left split)' })
+end, { desc = 'diff: toggle file tree sidebar (left split)' })
