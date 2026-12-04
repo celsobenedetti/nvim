@@ -1,3 +1,5 @@
+vim.opt_local.number = false
+
 -- Let gf resolve [[wikilinks]] (see lib.obsidian) and attach the in-process
 -- obsidian-ls LSP so blink can offer [[ completion. The LSP completion path is
 -- line-text based, not markdown-specific.
