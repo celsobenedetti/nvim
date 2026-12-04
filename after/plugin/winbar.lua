@@ -70,10 +70,6 @@ local SPECIAL_FILETYPES = {
     local command = 'git'
     if ok and #(result.args or {}) > 0 then
       command = command .. ' ' .. table.concat(result.args, ' ')
-    elseif vim.b[buf].diff_command then
-      -- lib.Diff's working-tree patch tab: no fugitive job behind it, but the
-      -- buffer records the git subcommand it was built from (`diff`).
-      command = command .. ' ' .. vim.b[buf].diff_command
     end
     return '   ' .. command:gsub('%%', '%%%%')
   end,

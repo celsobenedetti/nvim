@@ -16,17 +16,16 @@
 ---               `diff --git` header line (the pre-tree default).
 ---
 --- Usages (same for both commands):
---- `:Diff`                          -> working tree (`git diff`, untracked files included)
+--- `:Diff`                          -> working tree (`Git diff`)
 --- `:Diff <rev>`                    -> `Git show <rev>`
 --- `:Diff <rev1> <rev2>`            -> `Git diff <rev1> <rev2>`
 --- `:Diff <rev1>..<rev2>`           -> `Git diff <rev1>..<rev2>`
 --- `:Diff <rev1>...<rev2>`          -> `Git diff <rev1>...<rev2>`
 ---
---- The no-arg form is not plain `git diff` (which never lists untracked
---- files): lib.Diff marks those intent-to-add in a temporary copy of the
---- index and diffs against that, so new files show up as added files and
---- `<space>` still stages them (`git apply --cached`) without touching the
---- real index beforehand.
+--- Every form, including the no-arg working tree, opens through fugitive's
+--- `:Git`, so untracked files (which plain `git diff` never reports) are not
+--- part of the no-arg view; `<space>` still stages a row (`git apply
+--- --cached`) without touching the index beforehand.
 
 --- Shared argument parsing for both commands. `lib.Diff` is resolved inside
 --- the callback, not captured here: `lib`'s __index requires the module on
@@ -47,7 +46,7 @@ end
 -- The canonical `:Diff` (an old duplicate once lived in after/plugin/git.lua;
 -- nvim_create_user_command silently replaces, and git.lua sources later, so
 -- the stale one could shadow this definition). force keeps the intent clear.
-vim.api.nvim_create_user_command('Diff', diff_command('Diff', 'open'), {
+vim.api.nvim_create_user_command('DiffView', diff_command('Diff', 'open'), {
   nargs = '*',
   force = true,
   desc = 'git: diff working tree, show <rev>, or diff <rev1> <rev2> (tab + file tree)',

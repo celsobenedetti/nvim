@@ -31,19 +31,15 @@ keeps the tree in sync.
   in **any** window of the new tab, since `:Diff` leaves the sidebar focused
   (`filetype=diff-tree`) and `:DiffQf` the quickfix list. `:DiffQf` is
   the older quickfix-of-files flavour (`lib.Diff.open_qf`); both share
-  `patch_tab()`, which opens the fugitive tab and waits for its job — except
-  for the no-arg working-tree form, see below. See `after/plugin/Diff.lua`.
+  `patch_tab()`, which opens the fugitive tab (`tab Git <args>`) and waits for
+  its job. See `after/plugin/Diff.lua`.
 
-  A no-arg `:Diff` is the **unstaged working tree, untracked files
-  included**. `git diff` never reports untracked paths, so `lib.Diff` adds
-  them as intent-to-add (`git add -N`) in a temporary *copy* of the index
-  and diffs against that (the real index stays untouched), then fills a
-  scratch `filetype=git` buffer of the same shape fugitive's would be. New
-  files therefore read as `A` blocks with their whole content as additions,
-  in git's path order, and `<space>` stages them like any other row
-  (`git apply --cached` creates the index entry). Ignored files stay out
-  (`ls-files --others --exclude-standard`); the refill after a stage runs
-  the same diff, so a staged new file leaves the view.
+  A no-arg `:Diff` is `:Git diff`, the **unstaged working tree** — the same
+  fugitive buffer every other form uses, so untracked files (which plain
+  `git diff` never reports) are not part of it either. `<space>` stages a
+  row like any other (`git apply --cached` creates the index entry); the
+  refill after a stage runs the same `git diff`, so a staged file leaves the
+  view.
 - `:DiffTree` (any buffer that parses as `diff`) — see `after/plugin/Diff.lua`.
 - `glt` and `s` in `filetype=git` patch buffers — see `after/ftplugin/git.lua`.
   `s` is the quick toggle and is bound in the tree buffer too, so one key opens
