@@ -195,3 +195,6 @@ vim.keymap.set('n', '<leader>rm', function()
   vim.wo.concealcursor = on and 'nvic' or ''
   vim.notify('reading mode: ' .. (on and 'on' or 'off'))
 end, { buffer = true, desc = 'toggle reading mode' })
+
+vim.keymap.set('n', '<C-S-PageDown>', ':tabmove +1<CR>')
+vim.keymap.set('n', '<C-S-PageUp>', ':tabmove -1<CR>')
