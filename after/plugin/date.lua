@@ -1,27 +1,42 @@
--- Insert-mode <C-l>: typing `date` right before the cursor then <C-l>
--- replaces that keyword with the output of `date +%F` (e.g. 2025-06-08).
+-- Insert-mode <C-l>: typing one of these keywords right before the cursor
+-- then <C-l> replaces it with the current date/time:
+--   `date` -> `date +%F`                  (2025-06-08)
+--   `time` -> `date +%H:%M`               (13:45)
+--   `day`  -> `date +'%A, %d of %B %Y'`   (Wednesday, 09 of September 2026)
 -- Anything else falls back to the <C-l> mapping that existed before this
 -- plugin (mini.snippets: expand snippet / jump to next tabstop).
-local function expand_date()
+local keywords = {
+  date = { 'date', '+%F' },
+  time = { 'date', '+%H:%M' },
+  day = { 'date', '+%A, %d of %B %Y' },
+}
+
+local function expand_keyword()
   local row, col = unpack(vim.api.nvim_win_get_cursor(0))
   local line = vim.api.nvim_get_current_line()
   -- in insert mode `col` is the byte offset of the char under the cursor, so
   -- the bytes already typed end at `col`.
   local typed = line:sub(1, col)
-  if typed:sub(-4) ~= 'date' then
+  local keyword, cmd
+  for word, spec in pairs(keywords) do
+    if typed:sub(-#word) == word then
+      -- whole keyword only: do not touch `updated`
+      if not typed:sub(-#word - 1, -#word - 1):match('[%w_]') then
+        keyword, cmd = word, spec
+      end
+    end
+  end
+  if not keyword then
     return false
   end
-  -- whole keyword only: do not touch `updated`
-  if typed:sub(-5, -5):match('[%w_]') then
-    return false
-  end
-  local out = vim.fn.system({ 'date', '+%F' })
+  local out = vim.fn.system(cmd)
   if vim.v.shell_error ~= 0 then
     return false
   end
   out = out:gsub('%s+$', '')
-  vim.api.nvim_buf_set_text(0, row - 1, col - 4, row - 1, col, { out })
-  vim.api.nvim_win_set_cursor(0, { row, col - 4 + #out })
+  local from = col - #keyword
+  vim.api.nvim_buf_set_text(0, row - 1, from, row - 1, col, { out })
+  vim.api.nvim_win_set_cursor(0, { row, from + #out })
   return true
 end
 
@@ -29,7 +44,7 @@ end
 local previous = vim.fn.maparg('<C-l>', 'i', false, true)
 
 vim.keymap.set('i', '<C-l>', function()
-  if expand_date() then
+  if expand_keyword() then
     return
   end
   if previous.callback then
@@ -38,4 +53,4 @@ vim.keymap.set('i', '<C-l>', function()
     local keys = vim.api.nvim_replace_termcodes(previous.rhs, true, false, true)
     vim.api.nvim_feedkeys(keys, 'n', false)
   end
-end, { desc = 'date: expand `date` to today (date +%F)' })
+end, { desc = 'date/time: expand `date`/`time` keyword' })

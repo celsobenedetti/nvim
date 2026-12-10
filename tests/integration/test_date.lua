@@ -1,8 +1,9 @@
 -- Integration test (real nvim, headless) for after/plugin/date.lua.
 --
--- Insert-mode <C-l> expands a `date` keyword typed before the cursor into
--- `date +%F`; every other use delegates to the <C-l> mapping that existed when
--- the plugin loaded (mini.snippets expands a snippet there).
+-- Insert-mode <C-l> expands a `date` / `time` keyword typed before the cursor
+-- into `date +%F` / `date +%H:%M`; every other use delegates to the <C-l>
+-- mapping that existed when the plugin loaded (mini.snippets expands a snippet
+-- there).
 --
 -- Run via `make test-integration` (nvim --headless -u NONE -l).
 
@@ -33,9 +34,17 @@ local function type_and_read(input)
 end
 
 local today = vim.fn.system({ 'date', '+%F' }):gsub('%s+$', '')
+-- compute the expected time right before typing, minute may roll over otherwise
+local function now_hhmm()
+  return vim.fn.system({ 'date', '+%H:%M' }):gsub('%s+$', '')
+end
 
 -- date keyword expands
 assert_eq(type_and_read('date<C-l>'), today, '`date` expands')
+-- time keyword expands to HH:MM
+assert_eq(type_and_read('time<C-l>'), now_hhmm(), '`time` expands')
+-- day keyword expands to `Wednesday, 09 of September 2026`
+assert_eq(type_and_read('day<C-l>'), vim.fn.system({ 'date', '+%A, %d of %B %Y' }):gsub('%s+$', ''), '`day` expands')
 -- same at the end of existing text, cursor continues after the result
 vim.api.nvim_buf_set_lines(0, 0, -1, true, { 'x ' })
 vim.api.nvim_win_set_cursor(0, { 1, 2 })
@@ -45,6 +54,8 @@ assert_eq(vim.api.nvim_get_current_line(), 'x ' .. today .. '!', 'expansion keep
 -- not a whole keyword / not `date`: untouched, falls through to mini.snippets
 assert_eq(type_and_read('updated<C-l>'), 'updated', '`updated` untouched')
 assert_eq(type_and_read('da<C-l>'), 'da', 'shorter word untouched')
+assert_eq(type_and_read('times<C-l>'), 'times', '`times` untouched')
+assert_eq(type_and_read('days<C-l>'), 'days', '`days` untouched')
 
 -- non-date text delegates to the previous <C-l> mapping (snippet expand)
 assert_eq(type_and_read('fn<C-l>'), 'foo', 'falls back to snippet expand')
