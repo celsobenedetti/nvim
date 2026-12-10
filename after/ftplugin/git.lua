@@ -55,6 +55,13 @@ if vim.wo[0][0].foldmethod ~= 'expr' then
   vim.wo[0][0].foldexpr = 'v:lua.vim.treesitter.foldexpr()'
 end
 
+-- `<Tab>` toggles the whole file's changes open/closed (its `block` fold)
+-- from anywhere inside its section, not only its header line -- `za` there
+-- would act on the narrower hunk fold the cursor happens to be nested in.
+vim.keymap.set('n', '<Tab>', function()
+  lib.Diff.toggle_cursor_block_fold()
+end, { buffer = 0, desc = 'diff: toggle file changes open/closed' })
+
 -- `ga` stages the file section (`block`) the cursor sits in, running the same
 -- flow as the global `ga` (after/plugin/git.lua) on that path: `Git add -p`
 -- for unstaged changes, plain `git add` for an untracked file. The patch text

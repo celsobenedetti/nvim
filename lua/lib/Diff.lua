@@ -688,6 +688,29 @@ M.cursor_block_path = function(bufnr)
   return path ~= '' and path or nil
 end
 
+---`<Tab>` in a patch buffer (after/ftplugin/git.lua): toggle the whole file's
+---changes open/closed, wherever the cursor sits inside its section -- a hunk
+---body line, context, or the `diff --git` header alike. The `diff` grammar's
+---folds (folds.scm: `block`/`hunks`/`hunk`) nest a file's hunks inside its
+---block, and a fold's own header line is the only row where it is the
+---*innermost* enclosing fold (deeper inside, a hunk's own fold is), so the
+---command targets the block's start line specifically -- same trick as
+---fold_block() for the DiffTree's viewed toggle. No-op outside every block,
+---and when folds are off (`foldlevel` 0 there).
+M.toggle_cursor_block_fold = function()
+  local bufnr = vim.api.nvim_get_current_buf()
+  local block = block_at(bufnr, vim.fn.line('.') - 1)
+  if not block then
+    return
+  end
+  local lnum = block:start() + 1
+  if vim.fn.foldlevel(lnum) == 0 then
+    return
+  end
+  local cmd = vim.fn.foldclosed(lnum) == -1 and 'foldclose' or 'foldopen'
+  pcall(vim.cmd, lnum .. cmd)
+end
+
 ---The `@@` header of a hunk: its `location` node's text and 0-based range.
 ---Git appends the enclosing function/class heading after the second `@@` and
 ---the node covers that too, so the text reads e.g. `@@ -10,3 +10,4 @@ foo()`
