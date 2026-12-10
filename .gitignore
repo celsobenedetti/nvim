@@ -1,1 +1,3 @@
 lua/plugins/theme.lua
+/tree-sitter-zdiff/src/
+/tree-sitter-zdiff/*.so

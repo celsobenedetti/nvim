@@ -17,6 +17,26 @@ return {
     event = { 'VeryLazy' },
     cmd = { 'TSUpdate', 'TSInstall', 'TSLog', 'TSUninstall' },
     config = function()
+      -- zdiff.nvim's buffer has no parser of its own; this grammar gives it
+      -- (file)/(hunk) nodes purely so treesitter-context can show which file
+      -- a scrolled-into hunk belongs to. See queries/zdiff/context.scm.
+      -- Registered on `User TSUpdate` because install()/update() reload the
+      -- parsers module (wiping any earlier assignment) right before reading it.
+      -- TODO: upstream this (grammar, parser registration, context.scm) to
+      -- martindur/zdiff.nvim so it ships out of the box instead of living here.
+      vim.api.nvim_create_autocmd('User', {
+        pattern = 'TSUpdate',
+        callback = function()
+          require('nvim-treesitter.parsers').zdiff = {
+            install_info = {
+              path = vim.fn.stdpath('config') .. '/tree-sitter-zdiff',
+              generate = true,
+              generate_from_json = false,
+            },
+          }
+        end,
+      })
+
       -- NOTE: setup function not needed when using default options
       require('nvim-treesitter').install(config.treesitter.ensure_installed)
       vim.wo.foldmethod = 'expr'
