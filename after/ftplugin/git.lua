@@ -1,4 +1,17 @@
 vim.wo.number = false
+
+-- lib.diff_filepath conceals each `diff --git` header line and stands its bar
+-- in its place (inline virt_text). Window-local-to-buffer and set
+-- unconditionally here, rather than trusting the global default
+-- ('conceallevel' from lua/init/options.lua): both are window options, so a
+-- window that last showed a markdown buffer with reading mode or
+-- `<leader>uc` toggled off would otherwise carry that value into a patch
+-- buffer reusing it. `concealcursor` covers every mode so the bar never
+-- reveals the raw header merely because the cursor (or a `,`/`.` jump) lands
+-- on its line.
+vim.wo[0][0].conceallevel = 2
+vim.wo[0][0].concealcursor = 'nvic'
+
 --- Fugitive patch buffers (`filetype=git`): `:Git diff` / show / log -p.
 --- Navigation via the `diff` treesitter grammar (aliased onto `git` in
 --- after/plugin/autocmds.lua):

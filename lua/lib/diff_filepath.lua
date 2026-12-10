@@ -1,7 +1,13 @@
 --- @class LibDiffFilepath
 --- Render each `diff --git` header line in fugitive patch buffers as a
---- winbar-like filepath bar: filetype icon + path + `+N -M` summary, overlaid
---- via extmarks. The buffer text is never touched.
+--- winbar-like filepath bar: filetype icon + path + `+N -M` summary. The
+--- buffer text is never touched — the header line is `conceal`ed (buffer-local
+--- 'conceallevel'/'concealcursor', set in after/ftplugin/git.lua) and the bar
+--- is an inline virt_text standing in its place. An earlier version overlaid
+--- the bar on top of the raw text instead: 'overlay' virt_text only paints
+--- over as many cells as the bar's own width, so any raw header text past
+--- that point (the header line is always longer than the bar) showed through
+--- unstyled, fold open or closed alike. `conceal` has no such limit.
 ---
 --- The namespace is named `nvim.*` deliberately: nvim-treesitter-context's
 --- render.copy_extmarks only mirrors extmarks from namespaces whose name starts
@@ -84,16 +90,18 @@ M.render = function(bufnr)
   for _, block in ipairs(blocks) do
     if block.path ~= '' then
       local hovered = block.row == hover_rows[bufnr]
+      local header = vim.api.nvim_buf_get_lines(bufnr, block.row, block.row + 1, false)[1] or ''
       vim.api.nvim_buf_set_extmark(bufnr, ns, block.row, 0, {
-        -- Whole-line range; fg matches bg so the raw header text is invisible
-        -- beneath the overlay. end_row (rather than end_col=-1) keeps the mark
-        -- copy-shaped for treesitter-context. Hovered blocks swap in the Hover
-        -- palette for both the range fill and the overlay chunks.
-        end_row = block.row + 1,
+        -- `conceal` hides exactly the header text (byte length of the line),
+        -- however long it is, unlike an 'overlay' virt_text that only paints
+        -- over its own width. `hl_eol` washes the rest of the screen line past
+        -- it. Hovered blocks swap in the Hover palette for both.
+        end_col = #header,
+        conceal = '',
         hl_group = hovered and 'DiffFileBarHover' or 'DiffFileBar',
         hl_eol = true,
         virt_text = chunks_for(block, bufnr, hovered),
-        virt_text_pos = 'overlay',
+        virt_text_pos = 'inline',
         -- Default priority (4096) already draws above treesitter's 100.
       })
     end

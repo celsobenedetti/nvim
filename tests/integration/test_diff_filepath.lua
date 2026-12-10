@@ -1,8 +1,9 @@
--- Integration test (real nvim, headless): lib.diff_filepath overlays each
--- `diff --git` header line with a winbar-like filepath bar, without touching
--- the buffer text. The extmark namespace is `nvim.*` so nvim-treesitter-context
--- mirrors it into its context window (verified separately against the plugin's
--- render.copy_extmarks; see the module comment in lib/diff_filepath.lua).
+-- Integration test (real nvim, headless): lib.diff_filepath conceals each
+-- `diff --git` header line and stands a winbar-like filepath bar in its place,
+-- without touching the buffer text. The extmark namespace is `nvim.*` so
+-- nvim-treesitter-context mirrors it into its context window (verified
+-- separately against the plugin's render.copy_extmarks; see the module
+-- comment in lib/diff_filepath.lua).
 --
 -- Run via `make test-integration` (nvim --headless -u NONE -l).
 
@@ -66,9 +67,10 @@ assert_eq(marks, {
     0,
     0,
     {
-      end_col = 0,
+      conceal = '',
+      end_col = #lines[1],
       end_right_gravity = false,
-      end_row = 1,
+      end_row = 0,
       hl_eol = true,
       hl_group = 'DiffFileBar',
       ns_id = ns,
@@ -80,7 +82,7 @@ assert_eq(marks, {
         { ' -1', 'DiffFileBarDel' },
       },
       virt_text_hide = false,
-      virt_text_pos = 'overlay',
+      virt_text_pos = 'inline',
       virt_text_repeat_linebreak = false,
     },
   },
@@ -89,9 +91,10 @@ assert_eq(marks, {
     8,
     0,
     {
-      end_col = 0,
+      conceal = '',
+      end_col = #lines[9],
       end_right_gravity = false,
-      end_row = 9,
+      end_row = 8,
       hl_eol = true,
       hl_group = 'DiffFileBar',
       ns_id = ns,
@@ -99,11 +102,11 @@ assert_eq(marks, {
       right_gravity = true,
       virt_text = { { 'logo.png', 'DiffFileBarPath' } },
       virt_text_hide = false,
-      virt_text_pos = 'overlay',
+      virt_text_pos = 'inline',
       virt_text_repeat_linebreak = false,
     },
   },
-}, 'header bars overlay each block with icon-free path + summary chunks')
+}, 'header bars conceal each block header and stand a path + summary bar in its place')
 
 print('OK: lib.diff_filepath header bars')
 vim.cmd('qa!')
