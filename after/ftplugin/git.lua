@@ -49,7 +49,8 @@ end
 -- buffer-in-window: the global default is `indent`, and the treesitter plugin
 -- only stamps expr folding on whatever window is current when it configures
 -- itself, so a patch window that came later can be left without it. 'foldlevel'
--- stays as-is (99 from lua/init/options.lua), so nothing starts folded.
+-- stays as-is (99 from lua/init/options.lua) -- every `block` starts closed
+-- instead (below), its `hunks`/`hunk` folds underneath left open.
 if vim.wo[0][0].foldmethod ~= 'expr' then
   vim.wo[0][0].foldmethod = 'expr'
   vim.wo[0][0].foldexpr = 'v:lua.vim.treesitter.foldexpr()'
@@ -109,15 +110,27 @@ vim.keymap.set('n', '<space>', function()
   lib.Diff.src_row_action(0)
 end, { buffer = 0, desc = 'diff: stage the section under the cursor (unstaged diff) or toggle viewed' })
 
--- Inline filepath bars for `diff --git` header lines (lib.diff_filepath).
--- Fugitive creates the buffer and sets filetype=git BEFORE its job streams
--- the diff into it, so a once-only render at FileType time would be a no-op:
--- attach on_lines and replan per event-loop tick (same pattern the old
--- word-diff emphasis used). The extmark namespace is `nvim.diff_filepath`, so
--- nvim-treesitter-context mirrors the bar into its sticky context window.
+-- Inline filepath bars for `diff --git` header lines (lib.diff_filepath), and
+-- closing each file's `block` fold to its one-line bar the first time it
+-- appears (a `git diff --stat`-ish overview; `<Tab>`/`za` reopens one, `zR`
+-- all of them). Both need the same re-scan: Fugitive creates the buffer and
+-- sets filetype=git BEFORE its job streams the diff into it, so a once-only
+-- pass at FileType time would be a no-op -- attach on_lines and replan per
+-- event-loop tick (same pattern the old word-diff emphasis used). The extmark
+-- namespace is `nvim.diff_filepath`, so nvim-treesitter-context mirrors the
+-- bar into its sticky context window.
+--
+-- `foldlevel` alone can't express this: it closes/opens by absolute nesting
+-- depth, so there is no setting of it that closes `block` (the outermost
+-- fold) while leaving `hunks`/`hunk` (nested inside) open -- hence closing
+-- each `block` explicitly instead. `closed_blocks` makes that a one-time
+-- action per block (keyed by its header line, stable for the buffer's life):
+-- without it, every replan while the diff streams in would re-close a block
+-- the cursor had already reopened to read.
 if not vim.b.diff_filepath_setup then
   vim.b.diff_filepath_setup = true
   local bufnr = vim.api.nvim_get_current_buf()
+  local closed_blocks = {}
 
   local pending = false
   local function replan()
@@ -127,8 +140,20 @@ if not vim.b.diff_filepath_setup then
     pending = true
     vim.schedule(function()
       pending = false
-      if vim.api.nvim_buf_is_valid(bufnr) then
-        lib.diff_filepath.render(bufnr)
+      if not vim.api.nvim_buf_is_valid(bufnr) then
+        return
+      end
+      lib.diff_filepath.render(bufnr)
+
+      local ok, blocks = pcall(lib.Diff.parse_blocks, bufnr)
+      if ok then
+        for _, block in ipairs(blocks) do
+          local lnum = block.row + 1
+          if not closed_blocks[lnum] then
+            closed_blocks[lnum] = true
+            pcall(vim.cmd, lnum .. 'foldclose')
+          end
+        end
       end
     end)
   end
