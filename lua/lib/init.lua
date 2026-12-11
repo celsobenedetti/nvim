@@ -32,6 +32,7 @@
 ---@field visual LibVisual
 ---@field overseer LibOverseer
 ---@field diff_filepath LibDiffFilepath
+---@field diff_syntax LibDiffSyntax
 ---@field zen LibZen
 local M = {}
 

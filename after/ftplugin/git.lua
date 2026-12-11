@@ -110,15 +110,16 @@ vim.keymap.set('n', '<space>', function()
   lib.Diff.src_row_action(0)
 end, { buffer = 0, desc = 'diff: stage the section under the cursor (unstaged diff) or toggle viewed' })
 
--- Inline filepath bars for `diff --git` header lines (lib.diff_filepath), and
+-- Inline filepath bars for `diff --git` header lines (lib.diff_filepath),
 -- closing each file's `block` fold to its one-line bar the first time it
 -- appears (a `git diff --stat`-ish overview; `<Tab>`/`za` reopens one, `zR`
--- all of them). Both need the same re-scan: Fugitive creates the buffer and
--- sets filetype=git BEFORE its job streams the diff into it, so a once-only
--- pass at FileType time would be a no-op -- attach on_lines and replan per
--- event-loop tick (same pattern the old word-diff emphasis used). The extmark
--- namespace is `nvim.diff_filepath`, so nvim-treesitter-context mirrors the
--- bar into its sticky context window.
+-- all of them), and the real-language syntax overlay for hunk bodies
+-- (lib.diff_syntax). All three need the same re-scan: Fugitive creates the
+-- buffer and sets filetype=git BEFORE its job streams the diff into it, so a
+-- once-only pass at FileType time would be a no-op -- attach on_lines and
+-- replan per event-loop tick (same pattern the old word-diff emphasis used).
+-- The filepath bar's extmark namespace is `nvim.diff_filepath`, so
+-- nvim-treesitter-context mirrors the bar into its sticky context window.
 --
 -- `foldlevel` alone can't express this: it closes/opens by absolute nesting
 -- depth, so there is no setting of it that closes `block` (the outermost
@@ -144,6 +145,7 @@ if not vim.b.diff_filepath_setup then
         return
       end
       lib.diff_filepath.render(bufnr)
+      lib.diff_syntax.render(bufnr)
 
       local ok, blocks = pcall(lib.Diff.parse_blocks, bufnr)
       if ok then

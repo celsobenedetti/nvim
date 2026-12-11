@@ -688,6 +688,57 @@ M.cursor_block_path = function(bufnr)
   return path ~= '' and path or nil
 end
 
+---Every hunk's rows, grouped under the `block` (file) that owns them, for
+---lib.diff_syntax's best-effort real-language syntax highlighting: a context
+---row belongs to both sides of a change, a deletion only the old side, an
+---addition only the new side -- exactly what reconstructing an old/new source
+---fragment per hunk needs, and what the caller can't get from M.parse_blocks
+---(file-level only, no row detail). Skips blocks with no resolvable path
+---(binary/rename-only sections) and hunks with no `changes` node.
+---@param bufnr number
+---@return table[] { path, hunks: { { kind: 'context'|'addition'|'deletion', row: number }[] }[] }[]
+M.hunk_rows = function(bufnr)
+  local ok, tree = pcall(function()
+    return vim.treesitter.get_parser(bufnr):parse()[1]
+  end)
+  if not ok or not tree then
+    return {}
+  end
+
+  local files = {}
+  for _, block in ipairs(collect_nodes(tree:root(), 'block')) do
+    local path = block_path(block, bufnr)
+    if path ~= '' then
+      local hunks = {}
+      for _, hunk in ipairs(collect_nodes(block, 'hunk')) do
+        local changes
+        for child in hunk:iter_children() do
+          if child:type() == 'changes' then
+            changes = child
+            break
+          end
+        end
+        if changes then
+          local rows = {}
+          for child in changes:iter_children() do
+            local kind = child:type()
+            if kind == 'context' or kind == 'addition' or kind == 'deletion' then
+              rows[#rows + 1] = { kind = kind, row = child:start() }
+            end
+          end
+          if #rows > 0 then
+            hunks[#hunks + 1] = rows
+          end
+        end
+      end
+      if #hunks > 0 then
+        files[#files + 1] = { path = path, hunks = hunks }
+      end
+    end
+  end
+  return files
+end
+
 ---`<Tab>` in a patch buffer (after/ftplugin/git.lua): toggle the whole file's
 ---changes open/closed, wherever the cursor sits inside its section -- a hunk
 ---body line, context, or the `diff --git` header alike. The `diff` grammar's
