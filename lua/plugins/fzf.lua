@@ -43,7 +43,12 @@ return {
       -- Pickers with their own fixed action table need `ctrl-y` added at the
       -- call site instead (see keys below).
       actions = {
-        files = { ['ctrl-y'] = { fn = lib.fzf.yank_entry, exec_silent = true } },
+        -- ctrl-s: horizontal split, matching the telescope profile's ctrl-v (vsplit);
+        -- the profile already remaps split to ctrl-x, so this is an addition, not a replacement.
+        files = {
+          ['ctrl-y'] = { fn = lib.fzf.yank_entry, exec_silent = true },
+          ['ctrl-s'] = fzf.actions.file_split,
+        },
       },
     }
     fzf.setup(opts)
