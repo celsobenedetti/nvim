@@ -30,7 +30,10 @@ vim.keymap.set(
   '<C-s>',
   function()
     if should_write() then
-      vim.cmd('silent w!')
+      local ok, err = pcall(vim.cmd, 'silent w!')
+      if not ok then
+        vim.notify('Save failed: ' .. err, vim.log.levels.WARN)
+      end
     end
     vim.api.nvim_feedkeys(lib.keys.termcodes('<esc>'), 'n', false)
   end,
@@ -39,7 +42,10 @@ vim.keymap.set(
 
 vim.keymap.set('n', '<C-c>', function()
   if should_write() then
-    vim.cmd('silent w')
+    local ok, err = pcall(vim.cmd, 'silent w')
+    if not ok then
+      vim.notify('Save failed: ' .. err, vim.log.levels.WARN)
+    end
   end
   if should_quit() then
     vim.cmd('q')
@@ -186,15 +192,27 @@ vim.api.nvim_create_autocmd('FileType', {
   desc = 'Set gf keymap: open file in top split',
 })
 
--- Reading mode: 'concealcursor' controls whether conceal applies on the cursor
--- line. Empty (default) reveals org_hide_emphasis_markers there; 'nvic' keeps
--- =/~/... hidden under the cursor too. Mirrors <leader>mr in markdown, where
--- render-markdown's anti_conceal pins the same window option.
-vim.keymap.set('n', '<leader>rm', function()
-  local on = vim.wo.concealcursor == ''
-  vim.wo.concealcursor = on and 'nvic' or ''
-  vim.notify('reading mode: ' .. (on and 'on' or 'off'))
-end, { buffer = true, desc = 'toggle reading mode' })
+-- Reading mode for non-markdown buffers: 'concealcursor' controls whether
+-- conceal applies on the cursor line. Empty (default) reveals
+-- org_hide_emphasis_markers there; 'nvic' keeps =/~/... hidden under the
+-- cursor too. Markdown buffers get their own <leader>rm in
+-- after/ftplugin/markdown.lua, which also drives render-markdown's
+-- anti_conceal; this one must stay out of its way so the two don't fight
+-- over the same option on the same buffer.
+vim.api.nvim_create_autocmd('FileType', {
+  pattern = '*',
+  callback = function(args)
+    if vim.bo[args.buf].filetype == 'markdown' then
+      return
+    end
+    vim.keymap.set('n', '<leader>rm', function()
+      local on = vim.wo.concealcursor == ''
+      vim.wo.concealcursor = on and 'nvic' or ''
+      vim.notify('reading mode: ' .. (on and 'on' or 'off'))
+    end, { buffer = args.buf, desc = 'toggle reading mode' })
+  end,
+  desc = 'Set <leader>rm keymap: toggle reading mode (non-markdown)',
+})
 
 vim.keymap.set('n', '<C-S-PageDown>', ':tabmove +1<CR>')
 vim.keymap.set('n', '<C-S-PageUp>', ':tabmove -1<CR>')

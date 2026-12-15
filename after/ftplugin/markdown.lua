@@ -224,4 +224,4 @@ local function toggle_reading_mode()
   vim.notify('markdown reading mode: ' .. (reading_mode and 'on' or 'off'))
 end
 
-vim.keymap.set('n', '<leader>rm', toggle_reading_mode, { desc = 'markdown: toggle reading mode' })
+vim.keymap.set('n', '<leader>rm', toggle_reading_mode, { buffer = true, desc = 'markdown: toggle reading mode' })
