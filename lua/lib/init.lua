@@ -19,6 +19,7 @@
 ---@field hunk LibHunk
 ---@field jump LibJump
 ---@field keys LibKeys
+---@field markdown LibMarkdown
 ---@field notes LibNotes
 ---@field obsidian LibObsidian
 ---@field org LibOrg

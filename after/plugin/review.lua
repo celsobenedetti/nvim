@@ -27,6 +27,8 @@ local function open_review(pr)
   vim.bo[buf].modified = false
   vim.api.nvim_win_set_buf(0, buf)
   local body_win = vim.api.nvim_get_current_win()
+  vim.api.nvim_set_option_value('number', false, { win = body_win })
+  lib.markdown.set_reading_mode(true)
 
   vim.cmd('rightbelow vsplit')
   vim.cmd({ cmd = 'Zdiff', args = { pr.baseRefName } })
