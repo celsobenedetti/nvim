@@ -16,14 +16,15 @@
 ---
 --- `anti_conceal` only covers decorations added as extra marks over the
 --- source text. Wide tables that need to wrap render their rows as `replace`
---- marks instead (whole-line virtual text standing in for the source line),
---- and `core/ui.lua`'s `Updater:hide` hides those unconditionally on the
---- cursor row — "virtual row, no editable screen cells, must hide" — with no
---- regard for `anti_conceal.enabled`. That's right for editing (you need the
---- real line back to type on it) but wrong for reading mode, which has
---- nothing to edit. `patch_replace_hide` wraps `Updater:hide` once to skip
---- that branch while reading mode is on, so wrapped tables stay rendered
---- under the cursor like everything else.
+--- marks instead (whole-line virtual text standing in for the source line,
+--- backed by native `conceal_lines`), and `core/ui.lua`'s `Updater:hide`
+--- hides those unconditionally on the cursor row — "virtual row, no editable
+--- screen cells, must hide" — with no regard for `anti_conceal.enabled`.
+--- Disabling `pipe_table.wrap` sidesteps this entirely: wide tables then
+--- render through the same overlay marks as everything else, so they stay
+--- rendered under the cursor in reading mode. Trade-off: an overflowing row
+--- soft-wraps at arbitrary columns (`wrap` is on globally for markdown,
+--- `after/ftplugin/markdown.lua`) instead of neatly per-cell.
 
 ---@class LibMarkdown
 local M = {}
@@ -31,28 +32,12 @@ local M = {}
 local base_opts = {}
 local reading_mode = false
 
-local function patch_replace_hide()
-  local updater = require('render-markdown.core.ui').updater
-  local hide = updater.hide
-  updater.hide = function(self, extmark, range)
-    if reading_mode and extmark:get().replace then
-      return false
-    end
-    return hide(self, extmark, range)
-  end
-end
-
-local patched = false
-
 function M.set_reading_mode(enabled)
   reading_mode = enabled
-  if not patched then
-    patch_replace_hide()
-    patched = true
-  end
   local render_markdown = require('render-markdown')
   render_markdown.setup(vim.tbl_deep_extend('force', base_opts, {
     anti_conceal = { enabled = not reading_mode },
+    pipe_table = { wrap = not reading_mode },
   }))
   render_markdown.enable()
 end
