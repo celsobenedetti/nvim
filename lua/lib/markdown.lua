@@ -13,6 +13,17 @@
 --- `setup()` merges it into the user opts (global, applies to every attached
 --- buffer) and `enable()` re-renders every attached buffer with the new
 --- window options.
+---
+--- `anti_conceal` only covers decorations added as extra marks over the
+--- source text. Wide tables that need to wrap render their rows as `replace`
+--- marks instead (whole-line virtual text standing in for the source line),
+--- and `core/ui.lua`'s `Updater:hide` hides those unconditionally on the
+--- cursor row — "virtual row, no editable screen cells, must hide" — with no
+--- regard for `anti_conceal.enabled`. That's right for editing (you need the
+--- real line back to type on it) but wrong for reading mode, which has
+--- nothing to edit. `patch_replace_hide` wraps `Updater:hide` once to skip
+--- that branch while reading mode is on, so wrapped tables stay rendered
+--- under the cursor like everything else.
 
 ---@class LibMarkdown
 local M = {}
@@ -20,8 +31,25 @@ local M = {}
 local base_opts = {}
 local reading_mode = false
 
+local function patch_replace_hide()
+  local updater = require('render-markdown.core.ui').updater
+  local hide = updater.hide
+  updater.hide = function(self, extmark, range)
+    if reading_mode and extmark:get().replace then
+      return false
+    end
+    return hide(self, extmark, range)
+  end
+end
+
+local patched = false
+
 function M.set_reading_mode(enabled)
   reading_mode = enabled
+  if not patched then
+    patch_replace_hide()
+    patched = true
+  end
   local render_markdown = require('render-markdown')
   render_markdown.setup(vim.tbl_deep_extend('force', base_opts, {
     anti_conceal = { enabled = not reading_mode },
