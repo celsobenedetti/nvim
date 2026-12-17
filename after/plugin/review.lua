@@ -13,7 +13,7 @@
 
 local RATIO = 2.5
 
----@param pr { title: string, body: string|vim.NIL, baseRefOid: string, headRefOid: string }
+---@param pr { title: string, body: string|vim.NIL, baseRefOid: string, headRefOid: string, baseRefName: string, headRefName: string }
 local function open_review(pr)
   vim.cmd.tabnew()
   lib.tab.set(pr.title, 0)
@@ -36,7 +36,11 @@ local function open_review(pr)
   -- pager-style buffer; ++curwin edits it in this window instead of
   -- leaving a stray extra split behind.
   vim.cmd('Git ++curwin diff -p ' .. pr.baseRefOid .. '...' .. pr.headRefOid)
-  vim.api.nvim_set_option_value('number', false, { win = vim.api.nvim_get_current_win() })
+  local diff_win = vim.api.nvim_get_current_win()
+  vim.api.nvim_set_option_value('number', false, { win = diff_win })
+  -- after/plugin/winbar.lua's `git` special filetype reads this to show
+  -- branch names instead of the SHA range actually diffed.
+  vim.b[vim.api.nvim_win_get_buf(diff_win)].git_diff_label = pr.baseRefName .. '...' .. pr.headRefName
 
   vim.api.nvim_win_set_width(body_win, math.max(1, math.floor((vim.o.columns - 1) / RATIO)))
 end
@@ -46,7 +50,7 @@ vim.api.nvim_create_user_command('Review', function(opts)
   if opts.args ~= '' then
     table.insert(args, opts.args)
   end
-  vim.list_extend(args, { '--json', 'title,body,baseRefOid,headRefOid' })
+  vim.list_extend(args, { '--json', 'title,body,baseRefOid,headRefOid,baseRefName,headRefName' })
 
   vim.system(args, { text = true }, function(result)
     vim.schedule(function()

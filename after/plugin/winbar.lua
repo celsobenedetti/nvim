@@ -69,7 +69,16 @@ local SPECIAL_FILETYPES = {
     local ok, result = pcall(vim.fn.FugitiveResult, buf)
     local command = 'git'
     if ok and #(result.args or {}) > 0 then
-      command = command .. ' ' .. table.concat(result.args, ' ')
+      local args = result.args
+      -- :Review sets this so the bar reads `<base>...<head>` instead of the
+      -- SHA range it actually diffed (lib.remark_diff still needs the real
+      -- SHAs, so the buffer keeps those; only the label is swapped here).
+      local label = vim.b[buf].git_diff_label
+      if label then
+        args = { unpack(args) }
+        args[#args] = label
+      end
+      command = command .. ' ' .. table.concat(args, ' ')
     end
     return '   ' .. command:gsub('%%', '%%%%')
   end,
