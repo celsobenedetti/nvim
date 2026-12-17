@@ -9,9 +9,7 @@
 --- Diffing is a pure ref-to-ref comparison on commit SHAs
 --- (`baseRefOid...headRefOid`, fetched fresh beforehand) — independent of
 --- whatever branch happens to be checked out locally, and still resolvable
---- once a merged PR's branch is deleted upstream. Unlike `Zdiff`, which
---- always diffs the working tree against `HEAD`, so it can't review a
---- branch that isn't checked out.
+--- once a merged PR's branch is deleted upstream.
 
 local RATIO = 2.5
 

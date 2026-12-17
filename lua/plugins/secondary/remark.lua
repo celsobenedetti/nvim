@@ -9,10 +9,9 @@ return {
     config = function(_, opts)
       require('remark').setup(opts)
 
-      -- Extend remark.nvim to resolve path/line from inside a `git` or
-      -- `zdiff` diff buffer (see lib.remark_diff), instead of its own
-      -- "not a file buffer" refusal. Patched at runtime rather than forked,
-      -- same approach as tree-sitter-zdiff/ for zdiff.nvim's own buffer.
+      -- Extend remark.nvim to resolve path/line from inside a `git` diff
+      -- buffer (see lib.remark_diff), instead of its own "not a file buffer"
+      -- refusal. Patched at runtime rather than forked.
       local remark_diff = require('lib.remark_diff')
       local locations = require('remark.locations')
       local session = require('remark.session')
@@ -34,8 +33,7 @@ return {
       -- resolved to an absolute one).
       local original_attach = locations.attach
       locations.attach = function(comment, bufnr)
-        local ft = vim.bo[bufnr].filetype
-        if ft == 'git' or ft == 'zdiff' then
+        if vim.bo[bufnr].filetype == 'git' then
           return
         end
         return original_attach(comment, bufnr)

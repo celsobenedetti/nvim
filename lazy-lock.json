@@ -61,6 +61,5 @@
   "vim-dadbod-ui": { "branch": "master", "commit": "0295f0360f9f6eace055a4897e1b288ac1a6722d" },
   "vim-fugitive": { "branch": "master", "commit": "3b753cf8c6a4dcde6edee8827d464ba9b8c4a6f0" },
   "vim-tmux-navigator": { "branch": "master", "commit": "fb217852efb294a50a10507fc8d53709696b6e23" },
-  "vim-wakatime": { "branch": "master", "commit": "98cb7a8a09f8a0cb225b5955bf491ffb9860569f" },
-  "zdiff.nvim": { "branch": "main", "commit": "2fed32c25c99be11b743f5c984f482e974d8ecf8" }
+  "vim-wakatime": { "branch": "master", "commit": "98cb7a8a09f8a0cb225b5955bf491ffb9860569f" }
 }

@@ -1,13 +1,13 @@
 -- Integration test (real nvim, headless): `:RemarkComment` resolves a real
--- path/line from inside a `git` patch buffer (:DiffView) and a `zdiff`
--- buffer (:Zdiff), instead of remark.nvim's own "not a file buffer" refusal.
+-- path/line from inside a `git` patch buffer (:DiffView), instead of
+-- remark.nvim's own "not a file buffer" refusal.
 -- See lua/lib/remark_diff.lua and lua/plugins/secondary/remark.lua.
 --
 -- Run via `make test-integration` (nvim --headless -u NONE -l).
 
 local cwd = vim.fn.getcwd()
 local lazy = vim.fn.expand('~/.local/share/nvim/lazy')
-for _, dir in ipairs({ 'vim-fugitive', 'zdiff.nvim', 'remark.nvim' }) do
+for _, dir in ipairs({ 'vim-fugitive', 'remark.nvim' }) do
   if vim.fn.isdirectory(lazy .. '/' .. dir) == 0 then
     print('SKIP: ' .. dir .. ' not installed')
     os.exit(0)
@@ -17,11 +17,9 @@ end
 vim.opt.rtp:prepend(cwd)
 vim.opt.rtp:append(cwd .. '/after')
 vim.opt.rtp:prepend(lazy .. '/vim-fugitive')
-vim.opt.rtp:prepend(lazy .. '/zdiff.nvim')
 vim.opt.rtp:prepend(lazy .. '/remark.nvim')
 package.path = cwd .. '/lua/?.lua;' .. package.path
 vim.cmd('runtime! plugin/fugitive.vim')
-vim.cmd('runtime! plugin/zdiff.lua')
 vim.cmd('runtime! plugin/remark.lua')
 
 vim.treesitter.language.register('diff', 'git')
@@ -42,7 +40,7 @@ local function assert_true(cond, msg)
 end
 
 -- ------------------------------------------------------------------
--- Throwaway repo: a commit, then an unstaged edit on top of it.
+-- Throwaway repo: a single commit to diff against.
 -- ------------------------------------------------------------------
 local repo = vim.fn.tempname()
 vim.fn.mkdir(repo, 'p')
@@ -67,11 +65,6 @@ git_run('git', 'add', '-A')
 git_run('git', 'commit', '-qm', 'init')
 local init_sha = git_run('git', 'rev-parse', '--short', 'HEAD')
 
-write('tracked.txt', 'one\nTWO\nthree\n')
-git_run('git', 'add', '-A')
-git_run('git', 'commit', '-qm', 'second')
-write('tracked.txt', 'one\nTWO\nTHREE\n') -- unstaged, on top of the second commit
-
 vim.cmd.cd(repo)
 
 -- Apply our patches directly (lazy.nvim's `config` runs through the plugin
@@ -92,8 +85,7 @@ end
 
 local original_attach = locations.attach
 locations.attach = function(comment, bufnr)
-  local ft = vim.bo[bufnr].filetype
-  if ft == 'git' or ft == 'zdiff' then
+  if vim.bo[bufnr].filetype == 'git' then
     return
   end
   return original_attach(comment, bufnr)
@@ -152,36 +144,6 @@ assert_eq(vim.fn.fnamemodify(c.path, ':t'), 'tracked.txt', 'path resolved to the
 assert_eq(c.start_line, 2, 'line resolved inside the commit blob')
 assert_eq(c.text, '[' .. init_sha .. '] looks fine', 'revision folded into the comment text')
 print('OK: git patch buffer (:DiffView <rev>)')
-
--- ------------------------------------------------------------------
--- `zdiff` buffer: diffing the uncommitted change (base = ""), so the line
--- maps to the live file on disk and carries no revision note.
--- ------------------------------------------------------------------
-session.clear()
-require('zdiff').open()
-local zdiff_buf = vim.api.nvim_get_current_buf()
-assert_eq(vim.bo[zdiff_buf].filetype, 'zdiff', 'buffer is filetype=zdiff')
-vim.api.nvim_win_set_cursor(0, { 3, 0 }) -- the tracked.txt file row
-vim.cmd('ZdiffToggle') -- expand tracked.txt's patch so its lines are in the buffer
-
-local zrow
-for row = 1, vim.api.nvim_buf_line_count(zdiff_buf) do
-  local line = vim.api.nvim_buf_get_lines(zdiff_buf, row - 1, row, false)[1]
-  if line and line:find('THREE', 1, true) then
-    zrow = row
-    break
-  end
-end
-assert_true(zrow ~= nil, 'found the THREE line in the expanded patch')
-
-comment_at(zdiff_buf, zrow, zrow, 'needs a test')
-comments = session.all()
-assert_eq(#comments, 1, 'one remark recorded')
-c = comments[1]
-assert_eq(vim.fn.fnamemodify(c.path, ':t'), 'tracked.txt', 'path resolved to the real file')
-assert_eq(c.start_line, 3, 'line resolved against the working tree')
-assert_eq(c.text, 'needs a test', 'no revision prefix: zdiff diffs HEAD, which is current')
-print('OK: zdiff buffer (uncommitted)')
 
 print('OK: all remark diff-buffer captures resolved correctly')
 vim.cmd('qa!')

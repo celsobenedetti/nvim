@@ -285,7 +285,6 @@ local treesitter = {
     'vim',
     'vimdoc',
     'xml',
-    'zdiff',
   },
 }
 treesitter.highlight = vim.list_extend(vim.deepcopy(treesitter.ensure_installed), {
