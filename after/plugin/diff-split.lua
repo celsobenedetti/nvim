@@ -11,8 +11,10 @@ vim.api.nvim_create_user_command('Diff', function()
   -- split to its right whatever 'splitright' is set to.
   vim.cmd('tab Git')
   local git_win = vim.api.nvim_get_current_win()
+  vim.api.nvim_set_option_value('number', false, { win = git_win })
   vim.cmd('rightbelow vsplit')
   vim.cmd('Zdiff')
+  vim.api.nvim_set_option_value('number', false, { win = vim.api.nvim_get_current_win() })
 
   vim.api.nvim_win_set_width(git_win, math.max(1, math.floor((vim.o.columns - 1) / RATIO)))
 end, { desc = 'git: fugitive status (left ) + zdiff review (right) in a new tab' })

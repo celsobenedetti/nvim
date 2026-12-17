@@ -35,6 +35,7 @@ local function open_review(pr)
 
   vim.cmd('rightbelow vsplit')
   vim.cmd('Git diff -p ' .. pr.baseRefOid .. '...' .. pr.headRefOid)
+  vim.api.nvim_set_option_value('number', false, { win = vim.api.nvim_get_current_win() })
 
   vim.api.nvim_win_set_width(body_win, math.max(1, math.floor((vim.o.columns - 1) / RATIO)))
 end
