@@ -34,7 +34,10 @@ local function open_review(pr)
   lib.markdown.set_reading_mode(true)
 
   vim.cmd('rightbelow vsplit')
-  vim.cmd('Git diff -p ' .. pr.baseRefOid .. '...' .. pr.headRefOid)
+  -- ++curwin: fugitive's `:Git diff` always :splits a temp file for its
+  -- pager-style buffer; ++curwin edits it in this window instead of
+  -- leaving a stray extra split behind.
+  vim.cmd('Git ++curwin diff -p ' .. pr.baseRefOid .. '...' .. pr.headRefOid)
   vim.api.nvim_set_option_value('number', false, { win = vim.api.nvim_get_current_win() })
 
   vim.api.nvim_win_set_width(body_win, math.max(1, math.floor((vim.o.columns - 1) / RATIO)))
