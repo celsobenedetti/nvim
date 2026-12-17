@@ -178,6 +178,19 @@ M.set = function(name, tabid)
   vim.cmd('redrawtabline')
 end
 
+---Whether a tab carries an explicit name (set via M.set / M.rename), as
+---opposed to a fallback derived from its buffer.
+---@param tabid? number tab id, defaults to the current tab
+---@return boolean
+M.has_name = function(tabid)
+  ensure_loaded()
+  local id = tabid or 0
+  if id == 0 then
+    id = vim.api.nvim_get_current_tabpage()
+  end
+  return names[id] ~= nil
+end
+
 ---Get a tab's display name: explicit name or the current window's buffer.
 ---@param tabid? number tab id, defaults to the current tab
 ---@return string

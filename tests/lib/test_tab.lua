@@ -290,6 +290,16 @@ tab_wins[3] = { 3, 4 } -- two windows: buffer 3 (git) and buffer 4 (lua)
 assert_eq(tab.get_name(3), 'foo.lua', 'multi-buffer tab ignores special handling')
 
 -- ============================================================
+describe('lib.tab: has_name')
+
+reset({ 0, 3, 5 })
+tab = reload_tab()
+assert_eq(tab.has_name(0), false, 'unnamed tab has no explicit name')
+tab.rename('foo')
+assert_eq(tab.has_name(0), true, 'renamed tab has an explicit name')
+assert_eq(tab.has_name(3), false, 'other tab remains unnamed')
+
+-- ============================================================
 describe('lib.tab: find')
 
 -- tab numbers: id 0 -> tab 1, id 3 -> tab 2, id 5 -> tab 3

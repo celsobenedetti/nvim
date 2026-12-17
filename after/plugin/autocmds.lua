@@ -189,6 +189,11 @@ vim.api.nvim_create_autocmd('TabNew', {
         vim.api.nvim_set_current_tabpage(cur)
       end
 
+      -- Already explicitly named while this scheduled callback was pending
+      if lib.tab.has_name(tabid) then
+        return
+      end
+
       -- Any window of the new tab, not just its current one: `:Diff` opens the
       -- patch with the DiffTree sidebar focused (`filetype=diff-tree`) and
       -- `:DiffQf` with the quickfix list focused, so looking only at the

@@ -48,13 +48,18 @@ end
 -- `hunk`) drive `zc`/`za` here and the DiffTree's `za` mirror. Set per
 -- buffer-in-window: the global default is `indent`, and the treesitter plugin
 -- only stamps expr folding on whatever window is current when it configures
--- itself, so a patch window that came later can be left without it. 'foldlevel'
--- stays as-is (99 from lua/init/options.lua) -- every `block` starts closed
--- instead (below), its `hunks`/`hunk` folds underneath left open.
-if vim.wo[0][0].foldmethod ~= 'expr' then
-  vim.wo[0][0].foldmethod = 'expr'
-  vim.wo[0][0].foldexpr = 'v:lua.vim.treesitter.foldexpr()'
-end
+-- itself, so a patch window that came later can be left without it.
+--
+-- Force `foldlevel` 99 ourselves instead of inheriting it: splits (e.g.
+-- `:Review`'s body window, or a python/go/markdown window) copy the local
+-- window options, and a lower foldlevel closes the nested `hunks`/`hunk`
+-- folds so reopening a `block` reveals only closed hunks. With every fold
+-- open here, each `block` is closed explicitly below while its hunks stay
+-- open. Same for `foldenable`, in case it was off in the window we split from.
+vim.wo[0][0].foldmethod = 'expr'
+vim.wo[0][0].foldexpr = 'v:lua.vim.treesitter.foldexpr()'
+vim.wo[0][0].foldlevel = 99
+vim.wo[0][0].foldenable = true
 
 -- `<Tab>` toggles the whole file's changes open/closed (its `block` fold)
 -- from anywhere inside its section, not only its header line -- `za` there
