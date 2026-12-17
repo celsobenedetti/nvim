@@ -1,18 +1,21 @@
 --- `:Review [number]`: PR review in a new tab, tab-named after the PR title —
---- the PR body as a throwaway markdown buffer (left 1/3) and `Zdiff
---- <baseRefName>` (working tree vs. the PR's base, right 2/3). Mirrors
---- `:Diff`'s split proportions (after/plugin/diff-split.lua).
+--- the PR body as a throwaway markdown buffer (left 1/3) and a fugitive
+--- `Git diff -p <baseRefOid>...<headRefOid>` (right 2/3). Mirrors `:Diff`'s
+--- split proportions (after/plugin/diff-split.lua).
 ---
 --- `:Review`      -> `gh pr view` (PR of the current branch)
 --- `:Review 123`  -> `gh pr view 123`
 ---
---- Diffing is local (`Zdiff` runs `git merge-base <base> HEAD` against the
---- working tree), so reviewing a PR by number still requires its branch
---- checked out.
+--- Diffing is a pure ref-to-ref comparison on commit SHAs
+--- (`baseRefOid...headRefOid`, fetched fresh beforehand) — independent of
+--- whatever branch happens to be checked out locally, and still resolvable
+--- once a merged PR's branch is deleted upstream. Unlike `Zdiff`, which
+--- always diffs the working tree against `HEAD`, so it can't review a
+--- branch that isn't checked out.
 
 local RATIO = 2.5
 
----@param pr { title: string, body: string|vim.NIL, baseRefName: string }
+---@param pr { title: string, body: string|vim.NIL, baseRefOid: string, headRefOid: string }
 local function open_review(pr)
   vim.cmd.tabnew()
   lib.tab.set(pr.title, 0)
@@ -31,7 +34,7 @@ local function open_review(pr)
   lib.markdown.set_reading_mode(true)
 
   vim.cmd('rightbelow vsplit')
-  vim.cmd({ cmd = 'Zdiff', args = { pr.baseRefName } })
+  vim.cmd('Git diff -p ' .. pr.baseRefOid .. '...' .. pr.headRefOid)
 
   vim.api.nvim_win_set_width(body_win, math.max(1, math.floor((vim.o.columns - 1) / RATIO)))
 end
@@ -41,7 +44,7 @@ vim.api.nvim_create_user_command('Review', function(opts)
   if opts.args ~= '' then
     table.insert(args, opts.args)
   end
-  vim.list_extend(args, { '--json', 'title,body,baseRefName' })
+  vim.list_extend(args, { '--json', 'title,body,baseRefOid,headRefOid' })
 
   vim.system(args, { text = true }, function(result)
     vim.schedule(function()
@@ -54,7 +57,18 @@ vim.api.nvim_create_user_command('Review', function(opts)
         Snacks.notify.error('failed to parse `gh pr view` output', { title = 'Review' })
         return
       end
-      open_review(pr)
+
+      -- Fetch both SHAs directly: no branch name involved, so this still
+      -- resolves once a merged PR's branch is deleted upstream (GitHub
+      -- allows fetching any reachable commit by SHA).
+      vim.system({ 'git', 'fetch', 'origin', pr.baseRefOid, pr.headRefOid }, { text = true }, function(fetch_result)
+        vim.schedule(function()
+          if fetch_result.code ~= 0 then
+            Snacks.notify.warn(vim.trim(fetch_result.stderr or ''), { title = 'Review: fetch' })
+          end
+          open_review(pr)
+        end)
+      end)
     end)
   end)
 end, {
