@@ -15,3 +15,14 @@ vim.keymap.set('n', config.keys['<C-S-N>'], function()
     })
   end)
 end, { desc = 'search all notes' })
+
+vim.api.nvim_create_autocmd('VimEnter', {
+  desc = 'notes: VimEnter setup callback for notes dir',
+  callback = function()
+    if lib.cwd.matches({ 'notes' }) then
+      lib.notes.focus_or_create_notes_tab(function()
+        vim.cmd(':Org agenda a')
+      end)
+    end
+  end,
+})
