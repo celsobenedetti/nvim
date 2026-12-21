@@ -10,10 +10,15 @@
 --- (`baseRefOid...headRefOid`, fetched fresh beforehand) — independent of
 --- whatever branch happens to be checked out locally, and still resolvable
 --- once a merged PR's branch is deleted upstream.
+---
+--- `:ReviewSync`: push the review buffer's current content back as the PR
+--- body, via `gh pr edit <url> --body-file -`. Targets the PR by URL rather
+--- than by branch/number, so it's independent of whatever's checked out
+--- locally or which directory Neovim's cwd is in.
 
 local RATIO = 2.5
 
----@param pr { title: string, body: string|vim.NIL, baseRefOid: string, headRefOid: string, baseRefName: string, headRefName: string }
+---@param pr { title: string, body: string|vim.NIL, baseRefOid: string, headRefOid: string, baseRefName: string, headRefName: string, url: string }
 local function open_review(pr)
   vim.cmd.tabnew()
   lib.tab.set(pr.title, 0)
@@ -25,6 +30,8 @@ local function open_review(pr)
   local buf = vim.api.nvim_get_current_buf()
   vim.bo[buf].bufhidden = 'wipe'
   vim.api.nvim_create_autocmd('BufWipeout', { buffer = buf, once = true, callback = function() vim.fn.delete(path) end })
+  vim.b[buf].review_pr_url = pr.url
+  vim.b[buf].review_pr_body = body
   local body_win = vim.api.nvim_get_current_win()
   vim.api.nvim_set_option_value('number', false, { win = body_win })
   lib.markdown.set_reading_mode(true)
@@ -48,7 +55,7 @@ vim.api.nvim_create_user_command('Review', function(opts)
   if opts.args ~= '' then
     table.insert(args, opts.args)
   end
-  vim.list_extend(args, { '--json', 'title,body,baseRefOid,headRefOid,baseRefName,headRefName' })
+  vim.list_extend(args, { '--json', 'title,body,baseRefOid,headRefOid,baseRefName,headRefName,url' })
 
   vim.system(args, { text = true }, function(result)
     vim.schedule(function()
@@ -78,4 +85,36 @@ vim.api.nvim_create_user_command('Review', function(opts)
 end, {
   nargs = '?',
   desc = 'gh: review PR (current branch, or <number>) — diff + body in a new tab',
+})
+
+vim.api.nvim_create_user_command('ReviewSync', function()
+  local buf = vim.api.nvim_get_current_buf()
+  local url = vim.b[buf].review_pr_url
+  if not url then
+    Snacks.notify.error('not a `:Review` buffer', { title = 'ReviewSync' })
+    return
+  end
+
+  local body = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), '\n')
+  if body == vim.b[buf].review_pr_body then
+    Snacks.notify.warn('no changes to sync', { title = 'ReviewSync' })
+    return
+  end
+
+  if vim.fn.confirm('Update PR body on GitHub?\n' .. url, '&Yes\n&No') ~= 1 then
+    return
+  end
+
+  vim.system({ 'gh', 'pr', 'edit', url, '--body-file', '-' }, { text = true, stdin = body }, function(result)
+    vim.schedule(function()
+      if result.code ~= 0 then
+        Snacks.notify.error(vim.trim(result.stderr or ''), { title = 'ReviewSync' })
+        return
+      end
+      vim.b[buf].review_pr_body = body
+      Snacks.notify.info('PR body updated', { title = 'ReviewSync' })
+    end)
+  end)
+end, {
+  desc = 'gh: push the current review buffer back as the PR body',
 })
