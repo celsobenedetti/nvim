@@ -46,6 +46,14 @@ end
 
 local patched = false
 
+-- render-markdown never prunes wiped buffers from `manager.buffers`, so
+-- `enable()` loops over dead ids after `setup()` resets the config cache and
+-- throws "Invalid buffer id" building their config. Drop them first.
+local function prune_invalid_buffers()
+  local manager = require('render-markdown.core.manager')
+  manager.buffers = vim.tbl_filter(vim.api.nvim_buf_is_valid, manager.buffers)
+end
+
 function M.set_reading_mode(enabled)
   reading_mode = enabled
   if not patched then
@@ -53,6 +61,7 @@ function M.set_reading_mode(enabled)
     patched = true
   end
   local render_markdown = require('render-markdown')
+  prune_invalid_buffers()
   render_markdown.setup(vim.tbl_deep_extend('force', base_opts, {
     anti_conceal = { enabled = not reading_mode },
   }))

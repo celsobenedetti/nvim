@@ -24,6 +24,8 @@ local function open_review(pr)
   lib.tab.set(pr.title, 0)
 
   local body = type(pr.body) == 'string' and pr.body or ''
+  -- GitHub PR bodies arrive with CRLF; nvim would render the CR as `^M`.
+  body = body:gsub('\r\n', '\n'):gsub('\r', '\n')
   local path = vim.fn.tempname() .. '.md'
   vim.fn.writefile(vim.split(body, '\n', { plain = true }), path)
   vim.cmd.edit(vim.fn.fnameescape(path))
