@@ -12,7 +12,9 @@
 --- The namespace is named `nvim.*` deliberately: nvim-treesitter-context's
 --- render.copy_extmarks only mirrors extmarks from namespaces whose name starts
 --- with `nvim.` into its floating context window, so the same bar shows up in
---- the sticky context line above the buffer for free.
+--- the sticky context line above the buffer for free. That mirroring drops
+--- the `conceal` detail though, so M.patch_context (called from the plugin's
+--- lazy.nvim spec) re-adds it after every context render.
 local M = {}
 
 local Diff = require('lib.Diff')
@@ -132,6 +134,43 @@ end
 ---@return integer?
 M.hover = function(bufnr)
   return hover_rows[bufnr == 0 and vim.api.nvim_get_current_buf() or bufnr]
+end
+
+--- Mirroring the bar's extmark into the context window (see module doc) only
+--- gets the bar halfway there: `render.copy_extmarks` copies virt_text and
+--- hl_group but drops `conceal`, since it only forwards fields it can
+--- reliably update later (nvim-treesitter-context/lua/treesitter-context/
+--- render.lua). Without it the context window shows the bar *and* the raw
+--- `diff --git a/path b/path` text it was supposed to hide, glued together on
+--- one line. Patches `render.open` to re-stamp this namespace's mirrored
+--- marks with `conceal` added back, right after every render. Idempotent and
+--- safe to call before the plugin is loaded (requires it, which is what
+--- loads it).
+M.patch_context = function()
+  local ok, render = pcall(require, 'treesitter-context.render')
+  if not ok or render.diff_filepath_patched then
+    return
+  end
+  render.diff_filepath_patched = true
+
+  local original_open = render.open
+  render.open = function(winid, ctx_ranges, ctx_lines, force_hl_update)
+    original_open(winid, ctx_ranges, ctx_lines, force_hl_update)
+
+    for _, win in ipairs(vim.api.nvim_list_wins()) do
+      if vim.w[win].treesitter_context and vim.api.nvim_win_get_config(win).win == winid then
+        local ctx_buf = vim.api.nvim_win_get_buf(win)
+        local marks = vim.api.nvim_buf_get_extmarks(ctx_buf, ns, 0, -1, { details = true })
+        for _, mark in ipairs(marks) do
+          local id, row, col, details = mark[1], mark[2], mark[3], mark[4]
+          details.ns_id = nil -- not a valid nvim_buf_set_extmark field; get_extmarks adds it, set_extmark rejects it
+          details.conceal = ''
+          details.id = id
+          pcall(vim.api.nvim_buf_set_extmark, ctx_buf, ns, row, col, details)
+        end
+      end
+    end
+  end
 end
 
 return M

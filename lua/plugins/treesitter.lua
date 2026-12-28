@@ -43,6 +43,10 @@ return {
       -- its next update for the tree window. See docs/diff-tree.md.
       return { mode = 'cursor', max_lines = 3, multiwindow = true }
     end,
+    config = function(_, opts)
+      require('treesitter-context').setup(opts)
+      lib.diff_filepath.patch_context()
+    end,
     keys = {
       {
         'g{',
