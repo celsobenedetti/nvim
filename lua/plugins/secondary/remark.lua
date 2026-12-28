@@ -1,10 +1,11 @@
 return {
   {
     'smnatale/remark.nvim',
-    cmd = { 'RemarkComment', 'RemarkDone' },
+    cmd = { 'RemarkComment', 'RemarkDone', 'RemarkView' },
     keys = {
       { '<leader>rc', ':RemarkComment<CR>', desc = 'remark: comment' },
       { '<leader>rd', ':RemarkDone<CR>', desc = 'remark: done' },
+      { '<leader>rv', ':RemarkView<CR>', desc = 'remark: view' },
     },
     config = function(_, opts)
       require('remark').setup(opts)
