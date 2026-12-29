@@ -184,7 +184,6 @@ return {
         end,
         desc = 'Links to quickfix',
       },
-      { '<leader>ch', '<cmd>Obsidian check<CR>', desc = 'Health check' },
       { '<leader>oR', '<cmd>Obsidian rename<CR>', desc = 'Rename note' },
       { '<leader>toc', '<cmd>Obsidian toc<CR>', desc = 'Table of contents' },
       { '<leader>n', create_note_from_selection, mode = 'v', desc = 'Create note from selection' },

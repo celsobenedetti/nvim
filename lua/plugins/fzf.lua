@@ -117,7 +117,7 @@ return {
     { '<leader>zo', function() fzf_lua().zoxide({ actions = { ['ctrl-y'] = YANK_ACTION } }) end, desc = 'fzf: zoxide (session)', },
     { '<leader>fF', function() fzf_lua().git_files() end, desc = 'fzf: Find Files (git-files)', },
     { '<leader>rG', function() fzf_lua().live_grep({ hidden = true, no_ignore = true }) end, desc = 'fzf: grep (all)', },
-    { '<leader>sC', function() fzf_lua().command_history({profile = "fzf-vim", actions = { ['ctrl-y'] = YANK_ACTION } }) end, desc = 'fzf: Command History', },
+    { '<leader>ch', function() fzf_lua().command_history({profile = "fzf-vim", actions = { ['ctrl-y'] = YANK_ACTION } }) end, desc = 'fzf: Command History', },
     { 'grs', function() fzf_lua().lsp_references() end, nowait = true, desc = 'fzf: References', },
     { '<leader>fg', function() fzf_lua().git_files() end, desc = 'fzf: Find Files (git-files)', },
     { '<leader>sr', function() fzf_lua().oldfiles() end, desc = 'fzf: Recent', },
