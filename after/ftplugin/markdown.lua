@@ -4,15 +4,26 @@ end
 
 vim.opt_local.number = false
 
+-- Captured synchronously, at `FileType` time: every fold setup below is
+-- deferred via `vim.schedule` (see `setup_folding`), and by the time a
+-- scheduled callback actually runs, `vim.api.nvim_get_current_win()` is no
+-- longer reliable -- other code may have moved on and opened further
+-- windows in the meantime (e.g. `:Review` immediately `vsplit`s a
+-- `:Git diff` pane next to this buffer). Using this captured window id
+-- throughout keeps every deferred option set targeted at the window this
+-- ftplugin actually ran in.
+local ftplugin_win = vim.api.nvim_get_current_win()
+local ftplugin_buf = vim.api.nvim_get_current_buf()
+
 local function fold_frontmatter()
-  local has_frontmatter = vim.api.nvim_buf_get_lines(0, 0, -1, false)[1]:match('^---$')
+  local has_frontmatter = vim.api.nvim_buf_get_lines(ftplugin_buf, 0, -1, false)[1]:match('^---$')
   if not has_frontmatter then
     return
   end
 
-  vim.wo.foldmethod = 'manual'
+  vim.wo[ftplugin_win][0].foldmethod = 'manual'
 
-  local lines = vim.api.nvim_buf_get_lines(0, 1, -1, false)
+  local lines = vim.api.nvim_buf_get_lines(ftplugin_buf, 1, -1, false)
   local end_of_frontmatter = 1
 
   for i, line in ipairs(lines) do
@@ -23,15 +34,22 @@ local function fold_frontmatter()
   end
 
   vim.schedule(function()
-    vim.api.nvim_command('1,' .. end_of_frontmatter .. ' fold')
+    if vim.api.nvim_win_is_valid(ftplugin_win) then
+      vim.api.nvim_win_call(ftplugin_win, function()
+        vim.api.nvim_command('1,' .. end_of_frontmatter .. ' fold')
+      end)
+    end
   end)
 end
 
 local function setup_folding()
   vim.schedule(function()
-    vim.wo.foldmethod = 'expr'
-    vim.wo.foldlevel = 2
-    vim.wo.foldenable = true
+    if not vim.api.nvim_win_is_valid(ftplugin_win) then
+      return
+    end
+    vim.wo[ftplugin_win][0].foldmethod = 'expr'
+    vim.wo[ftplugin_win][0].foldlevel = 2
+    vim.wo[ftplugin_win][0].foldenable = true
 
     function _G.__md_foldexpr()
       local lnum = vim.v.lnum
@@ -48,7 +66,7 @@ local function setup_folding()
       return vim.treesitter.foldexpr()
     end
 
-    vim.wo.foldexpr = 'v:lua.__md_foldexpr()'
+    vim.wo[ftplugin_win][0].foldexpr = 'v:lua.__md_foldexpr()'
     vim.schedule(fold_frontmatter)
   end)
 end
