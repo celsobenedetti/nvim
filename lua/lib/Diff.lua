@@ -318,13 +318,13 @@ local function patch_tab(args)
       git_args = 'diff --cached'
     else
       -- A single arg with `..` (two- or three-dot) is a range, not a rev:
-      -- `git diff -p dev..HEAD` / `dev...HEAD`. Valid refnames never
+      -- `git diff dev..HEAD` / `dev...HEAD`. Valid refnames never
       -- contain `..` (git check-ref-format), so the check is unambiguous.
-      git_args = (args[1]:find('..', 1, true) and 'diff -p ' or 'show ') .. args[1]
+      git_args = (args[1]:find('..', 1, true) and 'diff ' or 'show ') .. args[1]
     end
     title = 'Diff ' .. args[1]
   else
-    git_args = 'diff -p ' .. args[1] .. ' ' .. args[2]
+    git_args = 'diff ' .. args[1] .. ' ' .. args[2]
     title = 'Diff ' .. args[1] .. '..' .. args[2]
   end
 
