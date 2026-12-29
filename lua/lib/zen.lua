@@ -3,6 +3,7 @@
 --- `Snacks.zen` keeps its window in a module singleton and closes it when it is
 --- reopened, and its "close when another window is entered" autocmd also fires
 --- on a tab switch (a tab switch enters a window). Both are worked around here.
+---@class LibZen
 local M = {}
 
 ---@type table<number, snacks.win> tabpage id -> its zen window

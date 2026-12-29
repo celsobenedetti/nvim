@@ -316,7 +316,7 @@ local keys = {
   ['<C-S-O>'] = '<C-S-O>',
 }
 
-if os.getenv('GHOSTTY_BIN_DIR') then
+if os.getenv('GHOSTTY_BIN_DIR') or os.getenv('FOOT') then
   keys['<C-S-N>'] = 'NOTES'
   keys['<C-tab>'] = 'TABNEXT'
   keys['<C-S-tab>'] = 'TABPREV'
