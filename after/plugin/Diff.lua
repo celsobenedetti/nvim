@@ -63,3 +63,51 @@ vim.api.nvim_create_user_command('DiffQf', diff_command('DiffQf', 'open_qf'), {
 vim.api.nvim_create_user_command('DiffTree', function()
   lib.Diff.open_tree()
 end, { desc = 'diff: toggle file tree sidebar (left split)' })
+
+-- Auto-refresh open `:DiffView`/`:DiffQf` tabs on worktree changes, the same
+-- way fugitive reloads its own status buffer (`augroup fugitive_status` in
+-- autoload/fugitive.vim) — not a filesystem watcher, and not the `User
+-- FugitiveChanged` event, which only fires for fugitive's *own* git-mutating
+-- `:Git` commands, never for a plain file write, an external `git commit`, or
+-- `FocusGained` itself (verified against a real repo: writing a file and
+-- firing `FocusGained` fires the event zero times; `:Git add -A` fires it
+-- once). What actually reloads the status buffer is simpler: `FocusGained`
+-- while it is the *current* window, and `TabEnter` when switching into its
+-- tab — both unconditional reloads, no change-detection involved. Scanning
+-- the whole current tab rather than just the current buffer, unlike
+-- fugitive's own (stricter) check, since the default `:DiffView` leaves focus
+-- on the tree sidebar, not the patch buffer itself.
+local diff_refresh_group = vim.api.nvim_create_augroup('lib.diff.refresh', { clear = true })
+
+local function refresh_current_tab()
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    local buf = vim.api.nvim_win_get_buf(win)
+    if vim.b[buf].diff_refresh_args then
+      -- One `:DiffView`/`:DiffQf` buffer per tab by design: refresh closes and
+      -- reopens *this* tab, so the rest of `wins` (same tab, pre-refresh) is
+      -- stale once it has run.
+      lib.Diff.refresh(buf)
+      return
+    end
+  end
+end
+
+-- `nested`: M.refresh re-runs `:Git diff`/`:Git show`, whose `FileType git`
+-- (treesitter highlight/start, after/plugin/autocmds.lua) would otherwise be
+-- suppressed as a nested autocmd — the buffer gets `filetype=git` but never
+-- gets a treesitter parser attached, so M.tree_rows fails on it with "attempt
+-- to index a nil value" (verified: identical refresh call succeeds standalone,
+-- fails only when run from inside a non-nested autocmd callback).
+vim.api.nvim_create_autocmd('FocusGained', {
+  group = diff_refresh_group,
+  nested = true,
+  desc = 'diff: refresh a :DiffView/:DiffQf buffer in the current tab on refocus',
+  callback = refresh_current_tab,
+})
+
+vim.api.nvim_create_autocmd('TabEnter', {
+  group = diff_refresh_group,
+  nested = true,
+  desc = 'diff: refresh a :DiffView/:DiffQf buffer when switching into its tab',
+  callback = refresh_current_tab,
+})

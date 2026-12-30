@@ -381,6 +381,65 @@ local function report_empty(result, args)
   end
 end
 
+---Re-open `bufnr`'s `:Diff`/`:DiffQf` tab on the same args, in place: closes
+---its tab and reopens it (M.open/M.open_qf, untouched) at the same tab
+---position, restoring whatever tab/window the caller was looking at if that
+---wasn't this one. The simplest reload that is still correct — not a
+---targeted window/buffer swap — at the cost of resetting fold/viewed state
+---and cursor position.
+---@param bufnr integer
+M.refresh = function(bufnr)
+  if not vim.api.nvim_buf_is_valid(bufnr) then
+    return
+  end
+  local args = vim.b[bufnr].diff_refresh_args
+  if not args then
+    return
+  end
+
+  -- A job from the previous open/refresh hasn't finished; let it, and catch
+  -- up on the next change instead of racing it.
+  local result = vim.fn['fugitive#Result'](bufnr)
+  if result.job ~= nil then
+    return
+  end
+
+  local win = vim.fn.bufwinid(bufnr)
+  if win == -1 then
+    return
+  end
+
+  local mode = vim.b[bufnr].diff_refresh_mode
+  local tabnr = vim.api.nvim_tabpage_get_number(vim.api.nvim_win_get_tabpage(win))
+  local orig_tab = vim.api.nvim_get_current_tabpage()
+
+  -- Closed up front, not left for `tabclose` to tear down
+  local tree_win = vim.b[bufnr].diff_tree_win
+  if tree_win and vim.api.nvim_win_is_valid(tree_win) then
+    if vim.b[bufnr].diff_tree_group then
+      pcall(vim.api.nvim_del_augroup_by_id, vim.b[bufnr].diff_tree_group)
+    end
+    vim.api.nvim_win_close(tree_win, true)
+  end
+
+  local tabs_before = vim.fn.tabpagenr('$')
+  vim.cmd(tabnr .. 'tabclose')
+  if mode == 'qf' then
+    M.open_qf(args)
+  else
+    M.open(args)
+  end
+  -- report_empty may have tabclose'd it straight back out (no changes left,
+  -- or a git error) — only a surviving tab needs moving back into position.
+  if vim.fn.tabpagenr('$') >= tabs_before then
+    vim.cmd('tabmove ' .. (tabnr - 1))
+  end
+
+  if vim.api.nvim_tabpage_is_valid(orig_tab) and orig_tab ~= vim.api.nvim_get_current_tabpage() then
+    vim.api.nvim_set_current_tabpage(orig_tab)
+  end
+end
+
 ---`:Diff` — the patch in a dedicated tab with the DiffTree sidebar (per-file
 ---blocks and their hunks) open on the left and focused, so hovering a row
 ---previews the section (`docs/diff-tree.md`). M.open_qf is the older
@@ -392,6 +451,8 @@ M.open = function(args, ...)
   if not bufnr then
     return
   end
+  vim.b[bufnr].diff_refresh_args = args
+  vim.b[bufnr].diff_refresh_mode = 'tree'
 
   local ok, rows = pcall(M.tree_rows, bufnr)
   if not ok then
@@ -419,6 +480,8 @@ M.open_qf = function(args, ...)
   if not bufnr then
     return
   end
+  vim.b[bufnr].diff_refresh_args = args
+  vim.b[bufnr].diff_refresh_mode = 'qf'
 
   local ok_parse, items = pcall(M.parse_items, bufnr)
   if not ok_parse then
