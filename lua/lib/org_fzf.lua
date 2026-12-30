@@ -210,14 +210,16 @@ end
 ---@param item table
 ---@param vsplit? boolean
 local function jump_to(item, vsplit)
-  vim.cmd("normal! m'") -- push to the jumplist first
-  local same = vim.fn.fnamemodify(item.filename, ':p') == vim.fn.expand('%:p')
-  local cmd = vsplit and 'vsplit' or 'edit'
-  if not same or vsplit then
-    vim.cmd(cmd .. (same and '' or ' ' .. vim.fn.fnameescape(item.filename)))
-  end
-  vim.api.nvim_win_set_cursor(0, { item.line_number, 0 })
-  vim.cmd('normal! zvzz')
+  lib.notes.focus_or_create_notes_tab(function()
+    vim.cmd("normal! m'") -- push to the jumplist first
+    local same = vim.fn.fnamemodify(item.filename, ':p') == vim.fn.expand('%:p')
+    local cmd = vsplit and 'vsplit' or 'edit'
+    if not same or vsplit then
+      vim.cmd(cmd .. (same and '' or ' ' .. vim.fn.fnameescape(item.filename)))
+    end
+    vim.api.nvim_win_set_cursor(0, { item.line_number, 0 })
+    vim.cmd('normal! zvzz')
+  end)
 end
 
 --- Send the selected (or all, via ctrl-a) entries to the quickfix list.
