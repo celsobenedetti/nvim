@@ -285,7 +285,7 @@ feed('<space>')
 -- Viewed toggle ticks the gutter glyph; git is untouched.
 assert_eq(
   vim.api.nvim_buf_get_lines(tree_buf3, 1, 2, false)[1],
-  Diff.viewed_icon .. 'M foo.txt   +1 -1',
+  Diff.viewed_icon .. ' M foo.txt   +1 -1',
   'viewed toggle, no stage'
 )
 assert_eq(index_diff('foo.txt'), '', 'git untouched in non-stageable mode')

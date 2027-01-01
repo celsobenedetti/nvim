@@ -8,12 +8,12 @@ files sharing a parent directory sit together (mini.icons puts a glyph in
 front of each basename; not shown here):
 
 ```
- lua/lib/
-󰄵M Diff.lua   +407 -168      <- viewed (`<space>`), so it is folded shut
- A git.lua   +86
-   @@ -0,0 +1,86 @@
- lua/plugins/
- M treesitter.lua   +6 -1
+  lua/lib/
+󰄵 M Diff.lua   +407 -168     <- viewed (`<space>`), so it is folded shut
+  A git.lua   +86
+    @@ -0,0 +1,86 @@
+  lua/plugins/
+  M treesitter.lua   +6 -1
 ```
 
 Interaction follows `:InspectTree`: hovering a row scrolls the section to the
@@ -85,15 +85,20 @@ also carry their block's `path`, so file-scoped actions (`ga`) work from any
 row kind but a dir, plus `location`, the span hover highlights. Dir rows instead carry `blocks`, the header line of every
 file in the group, so one fold command can fold all of them.
 
-**Column 0 is blank on every row kind** — it is the gutter the viewed marks
-paint into (see `<space>` below), so nothing shifts when one appears.
+**Columns 0-1 are blank on every row kind** — they are the gutter the viewed
+marks paint into (see `<space>` below), so nothing shifts when one appears.
+Two cells rather than one: the glyph needs a space after it or it runs into
+the row's first character, and the blank has to be exactly as wide.
 
 Colours come from extmarks in the `lib.diff.tree` namespace: the group header
-as `Directory`, the status letter as `Added`/`Removed`/`Changed`, the
-mini.icons glyph in its own group, the `+N -M` change counts split into their
-add/remove sides as the default `DiffAdd`/`DiffDelete` washes (so the counts
-read like the lines they count), and hunk rows dimmed as `Comment`. Viewed
-rows
+as `Directory`, the status letter as `DiffTreeAdd`/`DiffTreeDel`/`Changed`,
+the mini.icons glyph in its own group, the `+N -M` change counts split into
+their add/remove sides as `DiffTreeAdd`/`DiffTreeDel` (so the counts read like
+the lines they count — an `A` and a `+N` mean the same thing, so they wear
+the same colour), and hunk rows dimmed as `Comment`. Like the filepath bar's
+counts, which those two groups are linked to, they are **foreground-only**:
+nvim's own `Added`/`Removed` are background washes, and nothing in the sidebar
+wears a background it did not ask for. Viewed rows
 add a second namespace, `lib.diff.tree.viewed`: `DiffViewedSign` on the
 gutter glyph, `DiffViewed` over the rest of the line, both at priority 4200
 so they sit above the row colours (`after/plugin/diff-colors.lua` derives them

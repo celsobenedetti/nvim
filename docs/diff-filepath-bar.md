@@ -45,14 +45,14 @@ the block's 0-based header row:
   — always longer than the bar — showed through unstyled. `conceal` has no
   such limit. It needs `'conceallevel'` 2 and a `'concealcursor'` covering
   every mode, both set per buffer-in-window in `after/ftplugin/git.lua`.
-- `hl_group = 'DiffFileBar'` with `hl_eol = true` washes the rest of the
-  screen line in the bar's background.
+- `hl_group = 'DiffFileBar'` with `hl_eol = true` is what *would* wash the
+  rest of the screen line, if that group carried anything (see below).
 - `virt_text` with `virt_text_pos = 'inline'` stands the bar in its place:
   `{checkbox, DiffFileBar(Un)Viewed}`, `{icon, mini.icons hl}`,
   `{path, DiffFileBarPath}`, and the `+N -M` change counts split into their
-  add/remove chips: `{'+N', DiffFileBarAdd}`, `{'-M', DiffFileBarDel}` — each
-  side wearing the diff wash, the same green/red the DiffTree's file rows
-  paint them with.
+  add/remove sides: `{'+N', DiffFileBarAdd}`, `{'-M', DiffFileBarDel}` — the
+  same green/red the DiffTree's file rows paint them with, which links
+  `DiffTreeAdd`/`DiffTreeDel` to exactly these two groups.
 - Default extmark priority (4096) draws above treesitter's 100.
 
 A hovered block and a viewed one are both re-emitted as whole marks rather

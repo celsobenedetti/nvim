@@ -77,10 +77,10 @@ local tree_buf = vim.api.nvim_win_get_buf(tree_win)
 --   3 dir   ./
 --   4 block b.txt     (patch line 12)
 assert_eq(vim.api.nvim_buf_get_lines(tree_buf, 0, -1, false), {
-  ' lua/',
-  ' M a.lua   +2 -2',
-  ' ./',
-  ' M b.txt   +1 -1',
+  '  lua/',
+  '  M a.lua   +2 -2',
+  '  ./',
+  '  M b.txt   +1 -1',
 }, 'fixture rows')
 
 local VIEWED_NS = vim.api.nvim_get_namespaces()['lib.diff.tree.viewed']
@@ -145,11 +145,13 @@ assert_eq(src_foldclosed(1), 1, "and folds the file's section in the diff")
 -- itself (below) is how the tree's own fold closes.
 assert_eq(tree_foldclosed(2), -1, 'the tree row itself has no fold to close')
 
--- The mark itself: the glyph replaces the row's blank gutter cell (real text,
--- so a closed fold still shows it), and the rest of the line is dimmed.
+-- The mark itself: the glyph takes the first of the row's two blank gutter
+-- cells (real text, so a closed fold still shows it), keeping the second as
+-- the space that holds it off the row's text -- so nothing after it moves.
+-- The rest of the line is dimmed.
 assert_eq(
   vim.api.nvim_buf_get_lines(tree_buf, 1, 2, false)[1],
-  ICON .. 'M a.lua   +2 -2',
+  ICON .. ' M a.lua   +2 -2',
   'the gutter cell became the glyph, the rest of the row is untouched'
 )
 assert_eq(vim.bo[tree_buf].modifiable, false, 'the tree is left unmodifiable')
@@ -160,15 +162,19 @@ for _, m in ipairs(details) do
 end
 assert_eq(groups.DiffViewedSign, { 0, #ICON }, 'the glyph is coloured on its own')
 assert_eq(
+  -- From past the whole gutter (glyph *and* its trailing space), not from
+  -- where the glyph ends.
   groups.DiffViewed,
-  { #ICON, #vim.api.nvim_buf_get_lines(tree_buf, 1, 2, false)[1] },
+  { #ICON + 1, #vim.api.nvim_buf_get_lines(tree_buf, 1, 2, false)[1] },
   'and the label after it is dimmed to the end of the row'
 )
 -- The row colours (TREE_NS) survive the gutter edit, shifted along with it:
 -- the status letter still covers exactly its own cell.
 local tree_ns = vim.api.nvim_get_namespaces()['lib.diff.tree']
 local status = vim.api.nvim_buf_get_extmarks(tree_buf, tree_ns, { 1, 0 }, { 1, -1 }, { details = true })[1]
-assert_eq({ status[3], status[4].end_col }, { #ICON, #ICON + 1 }, 'the status letter mark moved with the text')
+-- The two-cell gutter (2 bytes) became glyph + space (#ICON + 1), so the
+-- letter sits that far in.
+assert_eq({ status[3], status[4].end_col }, { #ICON + 1, #ICON + 2 }, 'the status letter mark moved with the text')
 
 -- Unmarking the file clears its group too, and reopens the diff fold.
 toggle(2)

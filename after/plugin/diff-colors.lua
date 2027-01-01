@@ -92,6 +92,13 @@ local function apply()
   -- DiffTree sidebar: the row the diff cursor is in (a selection again, so a
   -- background), and the viewed marks.
   vim.api.nvim_set_hl(0, 'DiffTreeActive', { bg = hover_bg })
+  -- The sidebar's `+N -M` counts, and the `A`/`D` status letters that mean the
+  -- same thing. Linked rather than copied: they are the bar's counts on
+  -- another surface, and should never drift from them. They exist at all
+  -- because nvim's own `Added`/`Removed` are background washes -- which is how
+  -- the sidebar ended up wearing chips the bar had just dropped.
+  vim.api.nvim_set_hl(0, 'DiffTreeAdd', { link = 'DiffFileBarAdd' })
+  vim.api.nvim_set_hl(0, 'DiffTreeDel', { link = 'DiffFileBarDel' })
   vim.api.nvim_set_hl(0, 'DiffViewed', { fg = faded_fg })
   vim.api.nvim_set_hl(0, 'DiffViewedSign', { fg = add_fg })
 end

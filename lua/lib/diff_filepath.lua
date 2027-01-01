@@ -49,8 +49,8 @@ local function chunks_for(block, bufnr, hovered)
   end
   chunks[#chunks + 1] = { block.path, base .. 'Path' }
   -- The ` +N -M` change counts, split into their add/remove sides so each
-  -- wears the default diff wash (DiffFileBarAdd / DiffFileBarDel). The chips
-  -- keep their colours on the hover palette too: hovering swaps the path/text
+  -- wears its own colour (DiffFileBarAdd / DiffFileBarDel). They keep those
+  -- colours on the hover palette too: hovering swaps the path/text
   -- palette, the counts stay what they mean. summary_text() already leads with
   -- a space (` +5 -2`), reproduced by the chunks verbatim.
   if block.summary ~= '' then

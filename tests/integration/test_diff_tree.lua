@@ -144,12 +144,12 @@ assert_eq(
   'dir and its two files all sit at the same fold level: no file-level fold in the tree'
 )
 
--- No mini.icons under -u NONE, so no glyph column: ` <status> <basename>`,
--- with the summary three spaces behind the name.
+-- No mini.icons under -u NONE, so no glyph column: `<status> <basename>`
+-- past the two-cell gutter, with the summary three spaces behind the name.
 assert_eq(vim.api.nvim_buf_get_lines(tree_buf, 0, -1, false), {
-  ' ./',
-  ' M foo.txt   +2 -2',
-  ' M b.txt   +1 -1',
+  '  ./',
+  '  M foo.txt   +2 -2',
+  '  M b.txt   +1 -1',
 }, 'tree renders one row per file, grouped under its directory')
 
 -- open_tree focused the first row (a block): its filepath bar is re-emitted
@@ -165,7 +165,7 @@ assert_eq(bars[1][4].virt_text, {
   -- palette like the path.
   { Diff.unviewed_icon .. ' ', 'DiffFileBarHoverUnviewed' },
   { 'foo.txt', 'DiffFileBarHoverPath' },
-  -- The change counts are chips that keep their diff washes on hover.
+  -- The change counts keep their own colours on hover.
   { ' +2', 'DiffFileBarAdd' },
   { ' -2', 'DiffFileBarDel' },
 }, 'hovered bar: checkbox + path on the Hover palette, summary chips on the diff washes')
@@ -178,30 +178,30 @@ local tree_marks = vim.api.nvim_buf_get_extmarks(tree_buf, tree_ns, 0, -1, { det
 assert_eq(#tree_marks, 7, 'dir mark, two status letters, four summary chips')
 assert_eq({ tree_marks[1][2], tree_marks[1][3] }, { 0, 0 }, 'the dir mark spans its whole line')
 assert_eq(tree_marks[1][4].hl_group, 'Directory', 'group headers use Directory')
-assert_eq({ tree_marks[2][2], tree_marks[2][3] }, { 1, 1 }, "block 1's status letter, column 2")
-assert_eq({ tree_marks[2][4].end_col, tree_marks[2][4].hl_group }, { 2, 'Changed' }, 'M is a Changed letter')
--- The ` +N -M` counts (three spaces behind the name) get the default diff
--- washes: `+2` added, `-2` removed, each chip spanning its own characters.
+assert_eq({ tree_marks[2][2], tree_marks[2][3] }, { 1, 2 }, "block 1's status letter, past the gutter")
+assert_eq({ tree_marks[2][4].end_col, tree_marks[2][4].hl_group }, { 3, 'Changed' }, 'M is a Changed letter')
+-- The ` +N -M` counts (three spaces behind the name) are coloured digits, not
+-- washes: `+2` added, `-2` removed, each spanning its own characters.
 assert_eq(
   { tree_marks[3][2], tree_marks[3][3], tree_marks[3][4].end_col, tree_marks[3][4].hl_group },
-  { 1, 13, 15, 'DiffAdd' },
-  "block 1's +2 chip wears DiffAdd"
+  { 1, 14, 16, 'DiffTreeAdd' },
+  "block 1's +2 wears DiffTreeAdd"
 )
 assert_eq(
   { tree_marks[4][2], tree_marks[4][3], tree_marks[4][4].end_col, tree_marks[4][4].hl_group },
-  { 1, 16, 18, 'DiffDelete' },
-  "block 1's -2 chip wears DiffDelete"
+  { 1, 17, 19, 'DiffTreeDel' },
+  "block 1's -2 wears DiffTreeDel"
 )
-assert_eq({ tree_marks[5][2], tree_marks[5][3] }, { 2, 1 }, "block 2's status letter, column 2")
+assert_eq({ tree_marks[5][2], tree_marks[5][3] }, { 2, 2 }, "block 2's status letter, past the gutter")
 assert_eq(
   { tree_marks[6][2], tree_marks[6][3], tree_marks[6][4].end_col, tree_marks[6][4].hl_group },
-  { 2, 11, 13, 'DiffAdd' },
-  "block 2's +1 chip"
+  { 2, 12, 14, 'DiffTreeAdd' },
+  "block 2's +1"
 )
 assert_eq(
   { tree_marks[7][2], tree_marks[7][3], tree_marks[7][4].end_col, tree_marks[7][4].hl_group },
-  { 2, 14, 16, 'DiffDelete' },
-  "block 2's -1 chip"
+  { 2, 15, 17, 'DiffTreeDel' },
+  "block 2's -1"
 )
 
 -- ------------------------------------------------------------------
@@ -491,7 +491,7 @@ assert_eq(vim.api.nvim_win_get_width(tree_win2), 40, 'reopening restores the sid
 -- Rows are re-rendered for the new width. A short label reads the same either
 -- way (its summary sits three spaces behind the name); the width only decides
 -- how much room a long name gets before it is truncated.
-assert_eq(vim.api.nvim_buf_get_lines(0, 1, 2, false)[1], ' M foo.txt   +2 -2', 'rows re-rendered')
+assert_eq(vim.api.nvim_buf_get_lines(0, 1, 2, false)[1], '  M foo.txt   +2 -2', 'rows re-rendered')
 
 -- `s` closes the tree, the same toggle the diff buffer binds it to
 -- (after/ftplugin/git.lua, which -u NONE does not source here).
@@ -572,20 +572,20 @@ local src_win2 = vim.api.nvim_get_current_win()
 Diff.open_tree()
 local tree2 = vim.api.nvim_get_current_win()
 local tree_buf2 = vim.api.nvim_win_get_buf(tree2)
--- The group header one space in (column 0 is the viewed gutter), its files
--- indented behind a status letter and carrying the basename only, each
--- summary three spaces behind its name, and a name too long for the room left
--- over cut with an ellipsis.
+-- The group header past the two-cell viewed gutter, its files indented behind
+-- a status letter and carrying the basename only, each summary three spaces
+-- behind its name, and a name too long for the room left over cut with an
+-- ellipsis.
 assert_eq(vim.api.nvim_buf_get_lines(tree_buf2, 0, -1, false), {
-  ' ./',
-  ' M AGENTS.md   +1',
-  ' lua/lib/',
-  ' M a.lua   +1 -1',
-  ' D a-very-long-module-n…   -1',
-  ' lua/',
-  ' A config.lua   +1',
-  ' new/',
-  ' R x.txt',
+  '  ./',
+  '  M AGENTS.md   +1',
+  '  lua/lib/',
+  '  M a.lua   +1 -1',
+  '  D a-very-long-module-…   -1',
+  '  lua/',
+  '  A config.lua   +1',
+  '  new/',
+  '  R x.txt',
 }, 'grouped tree rendering: one row per file')
 
 -- Fold levels: every row (dir and file alike) sits at level 1 — the tree has

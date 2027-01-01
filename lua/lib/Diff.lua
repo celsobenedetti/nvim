@@ -274,7 +274,7 @@ end
 -- ---------------------------------------------------------------------------
 -- Diff tree sidebar: an InspectTree-like outline of a `filetype=git` diff
 -- buffer on the left, in two levels — a directory group header per parent dir
--- (`lua/lib/`) and the files changed in it (` M <icon> Diff.lua   +40 -8`,
+-- (`lua/lib/`) and the files changed in it (`  M <icon> Diff.lua   +40 -8`,
 -- basename only, summary three spaces behind it). One row per file: hunks
 -- stay inside the diff buffer, walked with M.goto_node('hunk', ...)
 -- (`]]`/`[[`), never shown in the sidebar.
@@ -306,12 +306,13 @@ local ACTIVE_NS = vim.api.nvim_create_namespace('lib.diff.tree.active')
 
 ---Sits below the row-colour marks' default (4096) but above nothing else in
 ---the tree buffer: it only ever paints a background, and a file row's status
----letter keeps its diff-colour chip on top of the wash, exactly as it does
+---letter and counts keep their colours on top of the wash, exactly as they do
 ---under the tree's own cursorline while the tree is focused.
 local ACTIVE_PRIORITY = 2000
 
----Gutter glyph for a viewed row. It replaces the blank column 0 every row kind
----is rendered with (render_row), so the mark costs no width and shifts nothing
+---Gutter glyph for a viewed row. It takes the first of the two blank columns
+---every row kind is rendered with (render_row, GUTTER below), so the mark
+---costs no width and shifts nothing
 ---— and it is real buffer text rather than an overlay extmark, because a
 ---closed fold ('foldtext' empty) draws the line but drops its virtual text,
 ---which is exactly the state a viewed file collapses into.
@@ -319,20 +320,31 @@ local VIEWED_ICON = '󰄵'
 
 ---The checkbox a file's bar wears in the patch buffer (lib.diff_filepath):
 ---the tree's own glyph when ticked, its empty twin when not. Unlike the
----tree's gutter, which leaves column 0 blank for an unviewed row, the bar
+---tree's gutter, which stays blank for an unviewed row, the bar
 ---shows the box either way -- nothing else on that line says the file *can*
 ---be marked, and a placeholder of the same width means ticking one shifts
 ---nothing. Both are single cells ('strdisplaywidth' 1).
 M.viewed_icon = VIEWED_ICON
 M.unviewed_icon = '󰄱'
 
+---The blank gutter every row is rendered with, and what a viewed row's looks
+---like instead. **Two cells, not one**: the glyph needs a space after it or it
+---runs into the row's first character, and the blank has to be just as wide or
+---ticking a row would shift its text.
+local GUTTER = '  '
+local VIEWED_GUTTER = VIEWED_ICON .. ' '
+
 ---Above the 4096 extmarks default, so a viewed row dims the status letter and
 ---icon TREE_NS painted (at the default priority) as well as its label.
 local VIEWED_PRIORITY = 4200
 
----Highlight for a block row's status letter (nvim's built-in diff groups). A
----rename is a change of name, hence `Changed`.
-local STATUS_HL = { A = 'Added', D = 'Removed', M = 'Changed', R = 'Changed' }
+---Highlight for a block row's status letter. `Changed` is nvim's built-in one
+---(foreground-only, and a rename is a change of name, hence `R` too); the
+---added/removed pair is ours, because nvim's `Added`/`Removed` are background
+---washes and nothing in this sidebar should wear a background it did not ask
+---for (after/plugin/diff-colors.lua). They are the same groups the `+N -M`
+---counts use: an `A` and a `+N` mean the same thing.
+local STATUS_HL = { A = 'DiffTreeAdd', D = 'DiffTreeDel', M = 'Changed', R = 'Changed' }
 
 ---lib.diff_filepath handle, required on first use: it requires this module at
 ---its own load time, so requiring it at the top of the file would be a
@@ -792,10 +804,10 @@ local function fit(s, width)
   return out .. '…'
 end
 
----Render a tree row into a display line. Column 0 is left blank on every kind:
----it is the gutter M.tree_toggle_viewed paints its `` into.
---- * dir — the group's path, trailing slash kept, one space in.
---- * block — ` <status> <icon> <name>   <+N -M>`: the basename only, the
+---Render a tree row into a display line. Columns 0-1 are left blank on every
+---kind: they are the gutter M.tree_toggle_viewed paints its glyph into.
+--- * dir — the group's path, trailing slash kept, the gutter in front of it.
+--- * block — `<status> <icon> <name>   <+N -M>` after the gutter: the
 ---   directory being the header above it, and the summary three spaces behind
 ---   the name. The name is truncated (against `text_width`, so a resized
 ---   sidebar gives it more room) only when the pair would overflow.
@@ -804,10 +816,10 @@ end
 ---@return string
 local function render_row(row, text_width)
   if row.kind == 'dir' then
-    return ' ' .. row.dir
+    return GUTTER .. row.dir
   end
   local icon = row.icon ~= '' and (row.icon .. ' ') or ''
-  local label = ' ' .. row.status .. ' ' .. icon .. row.name
+  local label = GUTTER .. row.status .. ' ' .. icon .. row.name
   if row.summary == '' then
     return fit(label, text_width)
   end
@@ -957,8 +969,8 @@ local function paint_active(tree_buf, tree_win)
   end
   -- Wash the row's text like the diff-side hover washes a `@@` header: bg-only
   -- (the row's own foregrounds — status letter, icon, Comment — stay), at a
-  -- priority below the row-colour marks so a file row's status chip keeps its
-  -- colour on top, as it does under the tree's own cursorline.
+  -- priority below the row-colour marks so a file row's status letter keeps
+  -- its colour on top, as it does under the tree's own cursorline.
   vim.api.nvim_buf_set_extmark(tree_buf, ACTIVE_NS, idx - 1, 0, {
     end_col = #line,
     hl_group = 'DiffTreeActive',
@@ -1257,10 +1269,12 @@ local function paint_viewed(tree_buf)
     local line = vim.api.nvim_buf_get_lines(tree_buf, i - 1, i, false)[1]
     if line then
       local viewed = row_viewed(rows, state, i)
-      local gutter = vim.startswith(line, VIEWED_ICON) and VIEWED_ICON or line:sub(1, 1)
-      local want = viewed and VIEWED_ICON or ' '
-      if gutter ~= want then
-        vim.api.nvim_buf_set_text(tree_buf, i - 1, 0, i - 1, #gutter, { want })
+      -- Byte width of the gutter as it currently stands: the glyph is
+      -- multi-byte, the blank is not, and both carry the trailing space.
+      local gutter = vim.startswith(line, VIEWED_ICON) and #VIEWED_GUTTER or #GUTTER
+      local want = viewed and VIEWED_GUTTER or GUTTER
+      if line:sub(1, gutter) ~= want then
+        vim.api.nvim_buf_set_text(tree_buf, i - 1, 0, i - 1, gutter, { want })
         line = vim.api.nvim_buf_get_lines(tree_buf, i - 1, i, false)[1]
       end
       if viewed then
@@ -1269,8 +1283,11 @@ local function paint_viewed(tree_buf)
           hl_group = 'DiffViewed',
           priority = VIEWED_PRIORITY,
         })
+        -- The glyph only, not the space behind it: both groups are
+        -- foreground-only, so the gap is invisible either way, but the sign
+        -- means *the mark* and stops where it does.
         vim.api.nvim_buf_set_extmark(tree_buf, VIEWED_NS, i - 1, 0, {
-          end_col = #want,
+          end_col = #VIEWED_ICON,
           hl_group = 'DiffViewedSign',
           priority = VIEWED_PRIORITY,
         })
@@ -2109,14 +2126,16 @@ M.open_tree = function()
     if r.kind == 'dir' then
       mark(0, #line, 'Directory')
     else
-      -- ` M name`: the letter is line[2] (1-based col 2), the glyph follows it.
-      mark(1, 2, STATUS_HL[r.status])
+      -- `  M name`: past the two-cell gutter the letter is at col 2, the icon
+      -- one space after it.
+      mark(#GUTTER, #GUTTER + 1, STATUS_HL[r.status])
       if r.icon ~= '' then
-        mark(3, 3 + #r.icon, r.icon_hl)
+        mark(#GUTTER + 2, #GUTTER + 2 + #r.icon, r.icon_hl)
       end
-      -- The ` +N -M` change counts (three spaces behind the name) get the
-      -- default diff washes: `+N` green, `-M` red, so the counts read like
-      -- the lines they count — the same chips the status letter already wears.
+      -- The ` +N -M` change counts (three spaces behind the name) are coloured
+      -- digits: `+N` green, `-M` red, so the counts read like the lines they
+      -- count — the same foregrounds the status letter wears, and the same
+      -- ones the filepath bar gives its own counts.
       local summary = vim.trim(r.summary)
       if summary ~= '' then
         -- render_row appends the summary whole (only the label is truncated),
@@ -2127,12 +2146,12 @@ M.open_tree = function()
         local adds = summary:match('^%+(%d+)')
         local dels = summary:match('%-%d+$')
         if adds then
-          mark(s0, s0 + 1 + #adds, 'DiffAdd')
+          mark(s0, s0 + 1 + #adds, 'DiffTreeAdd')
           if dels then
-            mark(s0 + 2 + #adds, s0 + #summary, 'DiffDelete')
+            mark(s0 + 2 + #adds, s0 + #summary, 'DiffTreeDel')
           end
         else
-          mark(s0, s0 + #summary, 'DiffDelete') -- deletion-only (`-M`)
+          mark(s0, s0 + #summary, 'DiffTreeDel') -- deletion-only (`-M`)
         end
       end
     end
