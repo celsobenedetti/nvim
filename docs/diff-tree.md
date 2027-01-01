@@ -24,7 +24,8 @@ keeps the tree in sync.
 
 - `:DiffTree` (any buffer that parses as `diff`) — toggles the sidebar on
   whatever diff buffer is in the current window: `:Diff`'s own tab (the
-  fugitive summary + patch split, `after/plugin/Diff.lua`), a plain
+  fugitive summary + patch split, or the single patch window its `<rev>`
+  forms open, `after/plugin/Diff.lua`), a plain
   `:Git diff`/`:Git show`/`:Git log -p`, anything the git→diff treesitter
   alias covers. See `after/plugin/DiffTree.lua`.
 - `glt` and `s` in `filetype=git` patch buffers — see `after/ftplugin/git.lua`.

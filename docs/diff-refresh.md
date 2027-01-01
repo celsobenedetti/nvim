@@ -130,6 +130,11 @@ spelled as one operand (valid refnames never contain `..`). Operands after `--`
 are pathspecs and stop the count. Declining them is what makes attaching to
 every `User FugitivePager` buffer safe.
 
+This is what decides whether a `:Diff` tab refreshes itself, and it lands where
+you would want it to: the no-arg split and `:Diff <rev>` (both diff *against*
+the worktree) stay current, while `:Diff <rev1> <rev2>` and `:Diff a...b` —
+patches between two commits that cannot change — are left alone.
+
 The replay itself goes through fugitive's own job record —
 `fugitive#Result(buf).args` into `fugitive#Execute` — rather than a hand-built
 git command, so the output is byte-identical to what filled the buffer: same
