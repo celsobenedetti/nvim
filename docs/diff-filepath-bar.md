@@ -96,26 +96,39 @@ that block the bar renders colourless, which is what it did while the file sat
 commented out in full. They derive from the **active colorscheme** rather than
 from fixed values, because the groups that file also restyled
 (`DiffAdd`/`DiffDelete`/`Added`/`GitSigns*`) are the colorscheme's own, and
-overriding those to match a fixed palette would fight the theme:
+overriding those to match a fixed palette would fight the theme.
 
-- `DiffFileBar` — `bg` from `TreesitterContext` (then `Folded`, `CursorLine`).
-  It washes the whole screen line (`hl_eol`) under the concealed header.
-- `DiffFileBarPath` — the same bg, `fg` from `Normal`. A colorscheme that
-  leaves `Normal` to the terminal yields no fg, which is the right answer: the
-  chunk falls back to the default foreground and the path reads as plain text.
+**The bar carries no background of its own.** It sits on the window's, like
+every other line of the patch. An earlier version washed the line in
+`TreesitterContext`'s background and wore the `DiffAdd`/`DiffDelete` washes on
+its `+N -M` — a dark strip with a green chip and a red chip in it, three
+backgrounds on a line whose neighbours have none. All the meaning rides on the
+foreground instead:
+
+- `DiffFileBar` — **deliberately empty**. The extmark still sets it over the
+  line (`hl_eol`), so it stays the lever if a wash is ever wanted again; with
+  nothing in it the row keeps the window's background. The icon chunk stacks
+  it beneath `mini.icons`' own group for the same reason.
+- `DiffFileBarPath` — `fg` from `Normal`. A colorscheme that leaves `Normal` to
+  the terminal yields no fg, which is the right answer: the chunk falls back
+  to the default foreground and the path reads as plain text.
 - `DiffFileBarViewed` / `DiffFileBarUnviewed` — the checkbox: `DiagnosticOk`'s
   green when ticked, `Comment`'s grey when empty (legible, but not competing
   with the path beside it).
-- `DiffFileBarAdd` / `DiffFileBarDel` — the change-count chips, `bg` from
-  `DiffAdd` / `DiffDelete` so the counts read like the lines they count. The
-  fg is explicit because a virt_text chunk inherits its anchor cell's fg where
-  unset, and the anchor here is the concealed header text. They keep their
-  washes on the hover palette too: hovering swaps the path palette, the counts
-  stay what they mean.
-- `DiffFileBarHover*` — the same set over `Visual`'s background.
+- `DiffFileBarAdd` / `DiffFileBarDel` — the change counts, as coloured digits:
+  `DiagnosticOk`'s green and `DiagnosticError`'s red, so they read like the
+  lines they count. The fg is explicit because a virt_text chunk inherits its
+  anchor cell's fg where unset, and the anchor here is the concealed header
+  text. They keep these foregrounds on the hover palette too: hovering swaps
+  the path palette, the counts stay what they mean.
+- `DiffFileBarHover*` — the same set over `Visual`'s background. **The one
+  place a background survives**: a selection has to be a background to be a
+  selection, and this is the only signal that the sidebar's cursor is on this
+  file.
 
-Taking the bar's bg from `TreesitterContext` is what makes it blend into
-treesitter-context's floating window, where the same extmark is mirrored.
+`DiffFolded` is empty for the same reason. A closed `block` fold is a bar and
+nothing else, and `lib.fold_hl` skips a source group with no background to
+spread, so a folded file reads like the rest of the patch.
 
 ## Trigger
 

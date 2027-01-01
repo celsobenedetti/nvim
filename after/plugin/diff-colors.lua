@@ -36,16 +36,21 @@ local function inherit(field, names)
 end
 
 local function apply()
-  -- The bar's background. TreesitterContext first: the bar is mirrored into
-  -- the sticky context window (render.copy_extmarks, see
-  -- docs/diff-filepath-bar.md), and sharing its background is what makes the
-  -- two read as one surface rather than a bar floating in a popup.
-  local bar_bg = inherit('bg', { 'TreesitterContext', 'Folded', 'CursorLine' })
-  -- Both hover directions -- the sidebar row under the tree cursor, and the
-  -- bar of the file the diff cursor is in -- read as a selection.
+  -- The bar carries **no background of its own**: it sits on whatever the
+  -- window's is, like the rest of the patch. It used to wash its line in
+  -- TreesitterContext's background and wear the DiffAdd/DiffDelete washes on
+  -- its `+N -M`, which read as a black strip with a green and a red chip in
+  -- it -- three backgrounds on a line whose neighbours have none. Meaning now
+  -- rides entirely on the foreground.
+  --
+  -- Hover is the one exception, below: a selection has to be a background to
+  -- be a selection.
   local hover_bg = inherit('bg', { 'Visual', 'CursorLine' })
-  -- "Settled": the ticked checkbox and the sidebar's gutter glyph.
-  local done_fg = inherit('fg', { 'DiagnosticOk', 'Added', 'diffAdded', 'String' })
+  -- Added lines, and "settled": the `+N` count, the ticked checkbox, and the
+  -- sidebar's gutter glyph.
+  local add_fg = inherit('fg', { 'DiagnosticOk', 'Added', 'diffAdded', 'String' })
+  -- Removed lines: the `-M` count.
+  local del_fg = inherit('fg', { 'DiagnosticError', 'Removed', 'diffRemoved', 'ErrorMsg' })
   -- An *empty* checkbox has to be legible -- it is the affordance saying the
   -- file can be marked at all -- without competing with the path beside it.
   local quiet_fg = inherit('fg', { 'Comment', 'LineNr' })
@@ -54,35 +59,41 @@ local function apply()
   -- The path reads as ordinary text.
   local path_fg = inherit('fg', { 'Normal' })
 
-  -- The bar itself: `DiffFileBar` washes the whole screen line (hl_eol) under
-  -- the concealed header, the rest are its chunks.
-  vim.api.nvim_set_hl(0, 'DiffFileBar', { bg = bar_bg })
-  vim.api.nvim_set_hl(0, 'DiffFileBarPath', { bg = bar_bg, fg = path_fg })
-  -- The ` +N -M` chips wear the diff washes, so the counts read like the
-  -- lines they count. They keep them on hover too: hovering swaps the path
-  -- palette, the counts stay what they mean.
-  vim.api.nvim_set_hl(0, 'DiffFileBarAdd', { bg = inherit('bg', { 'DiffAdd', 'Added' }), fg = done_fg })
-  vim.api.nvim_set_hl(0, 'DiffFileBarDel', { bg = inherit('bg', { 'DiffDelete', 'Removed' }), fg = path_fg })
+  -- Deliberately empty. The extmark still sets this group over the line
+  -- (`hl_eol`), so it is the lever that would wash the bar's row if one were
+  -- ever wanted; with nothing in it the row keeps the window's background.
+  vim.api.nvim_set_hl(0, 'DiffFileBar', {})
+  vim.api.nvim_set_hl(0, 'DiffFileBarPath', { fg = path_fg })
+  -- The ` +N -M` counts read like the lines they count -- as coloured digits
+  -- now, not as chips. They keep these foregrounds on hover too: hovering
+  -- swaps the path palette, the counts stay what they mean.
+  vim.api.nvim_set_hl(0, 'DiffFileBarAdd', { fg = add_fg })
+  vim.api.nvim_set_hl(0, 'DiffFileBarDel', { fg = del_fg })
   -- The review checkbox (`<space>`, lib.Diff.toggle_viewed).
-  vim.api.nvim_set_hl(0, 'DiffFileBarViewed', { bg = bar_bg, fg = done_fg })
-  vim.api.nvim_set_hl(0, 'DiffFileBarUnviewed', { bg = bar_bg, fg = quiet_fg })
+  vim.api.nvim_set_hl(0, 'DiffFileBarViewed', { fg = add_fg })
+  vim.api.nvim_set_hl(0, 'DiffFileBarUnviewed', { fg = quiet_fg })
   -- Hover palette: an extmark's hl_group cannot restyle another extmark's
-  -- virt_text, so a hovered bar is re-emitted wearing these instead.
+  -- virt_text, so a hovered bar is re-emitted wearing these instead. The one
+  -- place a background survives -- this is a selection, and the only signal
+  -- that the sidebar cursor is on this file.
   vim.api.nvim_set_hl(0, 'DiffFileBarHover', { bg = hover_bg })
   vim.api.nvim_set_hl(0, 'DiffFileBarHoverPath', { bg = hover_bg, fg = path_fg })
-  vim.api.nvim_set_hl(0, 'DiffFileBarHoverViewed', { bg = hover_bg, fg = done_fg })
+  vim.api.nvim_set_hl(0, 'DiffFileBarHoverViewed', { bg = hover_bg, fg = add_fg })
   vim.api.nvim_set_hl(0, 'DiffFileBarHoverUnviewed', { bg = hover_bg, fg = quiet_fg })
 
-  -- A closed `block` fold keeps the bar's background instead of flipping to
-  -- `Folded` (mapped per window with 'winhighlight' in after/ftplugin/git.lua,
-  -- stamped over the line by lib.fold_hl) -- which matters more now that a
-  -- viewed file folds itself shut.
-  vim.api.nvim_set_hl(0, 'DiffFolded', { bg = bar_bg })
+  -- A closed `block` fold is a bar and nothing else, so it gets the bar's
+  -- (absent) background rather than `Folded`'s -- mapped per window with
+  -- 'winhighlight' in after/ftplugin/git.lua. lib.fold_hl spreads a source
+  -- group's background over the whole fold line and skips a source that has
+  -- none, so an empty group here means a folded file reads like the rest of
+  -- the patch. That matters more now that a viewed file folds itself shut.
+  vim.api.nvim_set_hl(0, 'DiffFolded', {})
 
-  -- DiffTree sidebar: the row the diff cursor is in, and the viewed marks.
+  -- DiffTree sidebar: the row the diff cursor is in (a selection again, so a
+  -- background), and the viewed marks.
   vim.api.nvim_set_hl(0, 'DiffTreeActive', { bg = hover_bg })
   vim.api.nvim_set_hl(0, 'DiffViewed', { fg = faded_fg })
-  vim.api.nvim_set_hl(0, 'DiffViewedSign', { fg = done_fg })
+  vim.api.nvim_set_hl(0, 'DiffViewedSign', { fg = add_fg })
 end
 
 apply()
