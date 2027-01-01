@@ -31,7 +31,13 @@ local function open_review(pr)
   vim.cmd.edit(vim.fn.fnameescape(path))
   local buf = vim.api.nvim_get_current_buf()
   vim.bo[buf].bufhidden = 'wipe'
-  vim.api.nvim_create_autocmd('BufWipeout', { buffer = buf, once = true, callback = function() vim.fn.delete(path) end })
+  vim.api.nvim_create_autocmd('BufWipeout', {
+    buffer = buf,
+    once = true,
+    callback = function()
+      vim.fn.delete(path)
+    end,
+  })
   vim.b[buf].review_pr_url = pr.url
   vim.b[buf].review_pr_body = body
   local body_win = vim.api.nvim_get_current_win()
@@ -46,7 +52,8 @@ local function open_review(pr)
   local diff_win = vim.api.nvim_get_current_win()
   vim.api.nvim_set_option_value('number', false, { win = diff_win })
   -- after/plugin/winbar.lua's `git` special filetype reads this to show
-  -- branch names instead of the SHA range actually diffed.
+  -- branch names instead of the SHA range actually diffed, and to mark the
+  -- bar as a PR review (docs/diff-winbar.md).
   vim.b[vim.api.nvim_win_get_buf(diff_win)].git_diff_label = pr.baseRefName .. '...' .. pr.headRefName
 
   vim.api.nvim_win_set_width(body_win, math.max(1, math.floor((vim.o.columns - 1) / RATIO)))

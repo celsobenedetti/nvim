@@ -18,7 +18,14 @@ local SEP = ((config.icons or {}).separator or {}).right or '  '
 
 -- per-agent glyphs for agent terminals (agent cmd -> icon)
 -- git glyph for the Gclog quickfix breadcrumb bar
-local GIT_ICON = ((config.icons or {}).git or {}).git or ''
+local GIT_ICONS = (config.icons or {}).git or {}
+local GIT_ICON = GIT_ICONS.git or ''
+-- `git` filetype bar: a patch buffer leads with the diff glyph, a `:Review`
+-- one with GitHub's, and both end with the file count.
+local DIFF_ICON = GIT_ICONS.diff or ''
+local GITHUB_ICON = GIT_ICONS.github or ''
+local CHANGED_ICON = GIT_ICONS.changed or ''
+local VERTICAL = ((config.icons or {}).separator or {}).vertical or ' | '
 
 --- Terminal label for a buffer: `   terminal`, plus a segment naming the
 --- kind: `toggle term`, or `<icon> <agent>` for agent terminals (claude,
@@ -65,22 +72,34 @@ local SPECIAL_FILETYPES = {
   terminal = function(buf)
     return _G.get_terminal_label(buf)
   end,
+  -- Patch buffers (`:Diff`, `:Review`, `:Git diff`, `:Git show`, `:Git log`)
+  -- — see docs/diff-winbar.md.
   git = function(buf)
-    local ok, result = pcall(vim.fn.FugitiveResult, buf)
-    local command = 'git'
-    if ok and #(result.args or {}) > 0 then
-      local args = result.args
-      -- :Review sets this so the bar reads `<base>...<head>` instead of the
-      -- SHA range it actually diffed (lib.remark_diff still needs the real
-      -- SHAs, so the buffer keeps those; only the label is swapped here).
-      local label = vim.b[buf].git_diff_label
-      if label then
-        args = { unpack(args) }
-        args[#args] = label
+    -- :Review sets this to `<base>...<head>`, so the bar can name the PR
+    -- rather than echo the SHA range it actually diffed (lib.remark_diff
+    -- still needs the real SHAs, so the buffer keeps those). It is also what
+    -- tells a review patch apart from any other one, hence the glyph.
+    local label = vim.b[buf].git_diff_label
+    local head
+    if label then
+      head = GITHUB_ICON .. ' ' .. label:gsub('%%', '%%%%')
+    else
+      local ok, result = pcall(vim.fn.FugitiveResult, buf)
+      local command = 'git'
+      if ok and #(result.args or {}) > 0 then
+        command = command .. ' ' .. table.concat(result.args, ' ')
       end
-      command = command .. ' ' .. table.concat(args, ' ')
+      head = DIFF_ICON .. command:gsub('%%', '%%%%')
     end
-    return '   ' .. command:gsub('%%', '%%%%')
+
+    -- Omitted at zero rather than shown as `Files changed 0`: that is a `:Git
+    -- log` with no patch in it, or a diff buffer fugitive has not filled yet
+    -- (its job is async). Either way the next redraw after content arrives
+    -- picks the count up, since it is keyed on b:changedtick.
+    local files = lib.Diff.file_count(buf)
+    local tail = files > 0 and (VERTICAL .. CHANGED_ICON .. ' Files changed ' .. files) or ''
+
+    return '  ' .. head .. tail
   end,
 }
 
