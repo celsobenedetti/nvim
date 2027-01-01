@@ -28,6 +28,8 @@ local M = {
       commit = ' ',
       diff = ' ',
       revision = '󰐁',
+      github = '',
+      changed = '',
     },
     diagnostics = {
       error = ' ',
