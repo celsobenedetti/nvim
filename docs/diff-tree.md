@@ -9,7 +9,7 @@ front of each basename; not shown here):
 
 ```
  lua/lib/
-M Diff.lua   +407 -168      <- viewed (`<space>`), so it is folded shut
+󰄵M Diff.lua   +407 -168      <- viewed (`<space>`), so it is folded shut
  A git.lua   +86
    @@ -0,0 +1,86 @@
  lua/plugins/
@@ -96,8 +96,9 @@ read like the lines they count), and hunk rows dimmed as `Comment`. Viewed
 rows
 add a second namespace, `lib.diff.tree.viewed`: `DiffViewedSign` on the
 gutter glyph, `DiffViewed` over the rest of the line, both at priority 4200
-so they sit above the row colours (`after/plugin/diff-colors.lua` gives them
-delta's plus-style green and line-numbers grey).
+so they sit above the row colours (`after/plugin/diff-colors.lua` derives them
+from the active colorscheme: `DiagnosticOk`'s green for the glyph, `LineNr`'s
+grey for the row).
 
 ## Interaction (mirrors `:InspectTree`)
 
@@ -176,7 +177,7 @@ delta's plus-style green and line-numbers grey).
   window already showing the file, else the first normal one; a sidebar,
   terminal or float is never replaced.
 - **`<space>`** — flags the row as **viewed**, GitHub's review checkbox:
-  `` in its gutter and the label dimmed. Propagation, in
+  `󰄵` in its gutter and the label dimmed. Propagation, in
   `lib.Diff.tree_toggle_viewed`:
   - a **file** row carries its hunks with it,
   - marking the last unviewed **hunk** of a file marks the file too (unmarking
@@ -193,13 +194,18 @@ delta's plus-style green and line-numbers grey).
 
   The **diff buffer shows the same flags**, repainted by `paint_viewed_src` on
   every toggle and when the tree opens:
-  - a viewed **file** leads its filepath bar with the ``
-    (`DiffFileBarViewed`, the hover palette has its own variant). It has to be a
+  - every **file** leads its filepath bar with a **checkbox**: `󰄵`
+    (`DiffFileBarViewed`) when flagged, `󰄱` (`DiffFileBarUnviewed`) when not,
+    each with a hover-palette variant. Both states are drawn, unlike the tree's
+    gutter, which stays blank until a row is viewed — the sidebar has dir rows,
+    whose flag is derived rather than toggled, while on a bar the empty box is
+    the only thing saying the file can be marked at all. Both glyphs are one
+    cell wide, so ticking one shifts nothing after it. It has to be a
     chunk of that bar rather than a mark over it: the bar is one overlay
     extmark, and no later extmark can restyle another's virt_text — the same
     constraint hover works around (`lib.diff_filepath.chunks_for`, which asks
     `lib.Diff.file_viewed`).
-  - a viewed **hunk** gets a `` **sign** on its `@@` header
+  - a viewed **hunk** gets a `󰄵` **sign** on its `@@` header
     (`sign_hl_group = DiffViewedSign`) and that header line dimmed, in the
     `lib.diff.viewed` namespace. `'signcolumn'` is `yes` globally, so the column
     is already reserved and the sign shifts no text; the hunk's body keeps its
@@ -207,11 +213,23 @@ delta's plus-style green and line-numbers grey).
 
   The flags live on the **diff** buffer (`vim.b.diff_tree_viewed`, a
   `f:<path>` / `h:<path>:<@@ line>` → `true` map), so closing and reopening the
-  sidebar repaints them and a fresh `:Diff` starts clean. Closing the sidebar
-  leaves the diff buffer's own marks in place — they belong to the patch, not
-  to the sidebar. `<space>` is the
+  sidebar repaints them and a fresh `:Diff` starts clean. They are
+  **ephemeral**: a patch buffer is `bufhidden=delete`, so closing the tab
+  forgets them — there is no on-disk store keyed by PR the way GitHub has.
+  Closing the sidebar leaves the diff buffer's own marks in place — they belong
+  to the patch, not to the sidebar. `<space>` is the
   leader key everywhere else; buffer-locally in a nomodifiable list of sections
   there is nothing worth having a `<leader>` chord for.
+
+  **`<space>` works from the patch buffer too, with no sidebar open**
+  (`after/ftplugin/git.lua` → `lib.Diff.src_row_action` → `M.toggle_viewed`).
+  It marks the file the *cursor* is in, resolved from the `block` treesitter
+  node it sits in rather than from a tree row, which is what makes the mark
+  usable in `:Review` — that opens a patch beside the PR body and no sidebar at
+  all. Staging, the other thing `<space>` does (in an unstaged `:Diff`), still
+  needs the tree: the region it feeds `git apply --cached` is a tree row's
+  range, so without one it warns. Both keys write through the same
+  `set_viewed`, which mirrors the flags onto whichever surfaces exist.
 
   The same key does the same thing from the patch buffer itself
   (`after/ftplugin/git.lua` -> `lib.Diff.src_row_action`): it resolves the
@@ -310,7 +328,11 @@ count, plus the tree mirror and the no-op repeats), the `ga` hand-off to
 files spread over `./`, `lua/`, `lua/lib/` and `new/`, with `lua/lib/`
 interrupted mid-patch, one file of every status, a rename with no hunks, and a
 name long enough to be truncated.
-`tests/integration/test_diff_viewed.lua` covers the viewed marks: the
+`tests/integration/test_diff_viewed.lua` covers the viewed marks from the
+sidebar, and `tests/integration/test_diff_viewed_review.lua` covers them from
+the patch buffer with no sidebar open — a real fugitive `base...head` diff, the
+shape `:Review` opens — including the marks surviving a refresh. Between them:
+the
 propagation in all three directions (hunk → file, file → hunks, dir → group),
 the glyph and the two highlight spans, that TREE_NS's row colours survive the
 gutter edit, the folds a viewed file closes on both sides, the diff buffer's
@@ -331,7 +353,7 @@ outside-a-hunk fall-back to line 1, a `+0,0` deletion-only hunk),
   default) the fold's first line is drawn as itself — highlighting included,
   but *not* its extmarks' virt_text. A viewed file collapses, so an overlay
   glyph would vanish exactly when it matters most; `paint_viewed` therefore
-  writes the `` into the row's gutter cell as real text
+  writes the `󰄵` into the row's gutter cell as real text
   (`nvim_buf_set_text` on column 0 only, which shifts the row's other extmarks
   along with it instead of dropping them the way replacing the line would).
 

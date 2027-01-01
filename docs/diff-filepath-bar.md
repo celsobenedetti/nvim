@@ -2,8 +2,19 @@
 
 Each `diff --git a/x b/x` header line in fugitive patch buffers
 (`filetype=git`: `:Git diff` / `show` / `log -p`, incl. `:Diff`) is rendered
-as a winbar-like bar — `icon path  +N -M` — instead of the raw header. The
-buffer text is never modified: the bar is pure extmarks.
+as a winbar-like bar — `checkbox icon path  +N -M` — instead of the raw
+header. The buffer text is never modified: the bar is pure extmarks.
+
+```
+󰄱 󰦪 dir0/file108.txt +3 -3
+󰄵 󰦪 dir0/file108.txt +3 -3   <- viewed (`<space>`)
+```
+
+The leading **review checkbox** is GitHub's per-file "Viewed"
+(`lib.Diff.toggle_viewed`, docs/diff-tree.md). It is drawn in both states,
+not only when ticked: it is the only thing on the line saying the file can be
+marked at all, and both glyphs are one cell wide, so ticking one shifts
+nothing after it.
 
 ## Pipeline
 
@@ -19,7 +30,7 @@ fugitive streams output ──► filetype=git buffer
               3. mini.icons glyph + hl
                                ▼
                   extmarks in ns "nvim.diff_filepath"
-                  virt_text_pos = "overlay", hl_group fg=bg
+                  conceal = "", virt_text_pos = "inline"
 ```
 
 ## Mechanism
@@ -27,20 +38,27 @@ fugitive streams output ──► filetype=git buffer
 `lib.diff_filepath.render(bufnr)` clears and re-sets one extmark per block, on
 the block's 0-based header row:
 
-- `hl_group = 'DiffFileBar'` with `fg == bg` over the whole line
-  (`end_row = row + 1`, `hl_eol = true`) — the raw `diff --git …` text is
-  painted in its own background color, i.e. invisible.
-- `virt_text` with `virt_text_pos = 'overlay'` draws the bar chunks on top:
-  `{icon, mini.icons hl}`, `{path, DiffFileBarPath}`, and the `+N -M` change
-  counts split into their add/remove chips: `{'+N', DiffFileBarAdd}`,
-  `{'-M', DiffFileBarDel}` — each side wearing the default diff wash, the
-  same green/red the DiffTree's file rows paint them with.
-- Default extmark priority (4096) draws above treesitter's 100, so the
-  fg=bg mask wins over syntax/treesitter fg on the raw line.
+- `conceal = ''` over exactly the header text (`end_col = #header`) hides it,
+  however long it is. An earlier version overlaid the bar on the raw text
+  instead, painted invisible with an `fg == bg` group: `'overlay'` virt_text
+  only covers as many cells as the bar's own width, so the rest of the header
+  — always longer than the bar — showed through unstyled. `conceal` has no
+  such limit. It needs `'conceallevel'` 2 and a `'concealcursor'` covering
+  every mode, both set per buffer-in-window in `after/ftplugin/git.lua`.
+- `hl_group = 'DiffFileBar'` with `hl_eol = true` washes the rest of the
+  screen line in the bar's background.
+- `virt_text` with `virt_text_pos = 'inline'` stands the bar in its place:
+  `{checkbox, DiffFileBar(Un)Viewed}`, `{icon, mini.icons hl}`,
+  `{path, DiffFileBarPath}`, and the `+N -M` change counts split into their
+  add/remove chips: `{'+N', DiffFileBarAdd}`, `{'-M', DiffFileBarDel}` — each
+  side wearing the diff wash, the same green/red the DiffTree's file rows
+  paint them with.
+- Default extmark priority (4096) draws above treesitter's 100.
 
-`end_row = row + 1` (not `end_col = -1`) is deliberate: `end_col = -1`
-requires `strict = false` in nvim 0.12, and the `end_row` form is what
-treesitter-context's `copy_extmarks` forwards cleanly.
+A hovered block and a viewed one are both re-emitted as whole marks rather
+than restyled: no extmark can change another's baked-in virt_text highlights,
+which is why the checkbox is a chunk of the bar and not a mark layered over
+it.
 
 ## treesitter-context integration
 
@@ -72,21 +90,32 @@ context buffer.
 
 ## Highlight groups
 
-Defined in `after/plugin/diff-colors.lua` (`apply()`, so re-applied on
-ColorScheme / background change), colors from `colors.diff` in
-`lua/colors.lua`:
+Defined in `after/plugin/diff-colors.lua` (`apply()`, re-applied on
+ColorScheme). Nothing else defines them — they are invented here — so without
+that block the bar renders colourless, which is what it did while the file sat
+commented out in full. They derive from the **active colorscheme** rather than
+from fixed values, because the groups that file also restyled
+(`DiffAdd`/`DiffDelete`/`Added`/`GitSigns*`) are the colorscheme's own, and
+overriding those to match a fixed palette would fight the theme:
 
-- `DiffFileBar` — `bg = header`, `fg = header` (the invisible mask)
-- `DiffFileBarPath` — `bg = header`, `fg = header_fg`
-- `DiffFileBarAdd` / `DiffFileBarDel` — the change-count chips: `bg = add` /
-  `bg = delete` (the same delta washes as `DiffAdd` / `DiffDelete`). The fg is
-  explicit because virt_text chunks inherit the (invisible) header text's fg
-  where unset: `add_fg` for the additions (mirrors `diffAdded`), `header_fg`
-  for the deletions (delta's removed lines keep the default foreground).
-  They keep their washes on the hover palette too.
+- `DiffFileBar` — `bg` from `TreesitterContext` (then `Folded`, `CursorLine`).
+  It washes the whole screen line (`hl_eol`) under the concealed header.
+- `DiffFileBarPath` — the same bg, `fg` from `Normal`. A colorscheme that
+  leaves `Normal` to the terminal yields no fg, which is the right answer: the
+  chunk falls back to the default foreground and the path reads as plain text.
+- `DiffFileBarViewed` / `DiffFileBarUnviewed` — the checkbox: `DiagnosticOk`'s
+  green when ticked, `Comment`'s grey when empty (legible, but not competing
+  with the path beside it).
+- `DiffFileBarAdd` / `DiffFileBarDel` — the change-count chips, `bg` from
+  `DiffAdd` / `DiffDelete` so the counts read like the lines they count. The
+  fg is explicit because a virt_text chunk inherits its anchor cell's fg where
+  unset, and the anchor here is the concealed header text. They keep their
+  washes on the hover palette too: hovering swaps the path palette, the counts
+  stay what they mean.
+- `DiffFileBarHover*` — the same set over `Visual`'s background.
 
-`header` matches tufte's `bg2` (= `TreesitterContext` bg) so the bar blends
-into treesitter-context's floating window.
+Taking the bar's bg from `TreesitterContext` is what makes it blend into
+treesitter-context's floating window, where the same extmark is mirrored.
 
 ## Trigger
 
@@ -99,7 +128,8 @@ streams the diff — same timing as the old word-diff emphasis
 
 - Integration: `tests/integration/test_diff_filepath.lua` — buffer text
   unchanged; extmarks carry the expected `virt_text` chunks, positions, and
-  highlight groups.
+  highlight groups. `tests/integration/test_diff_viewed_review.lua` covers the
+  checkbox in both states against a real fugitive patch.
 - The treesitter-context copy behavior is pinned by the namespace-name filter
   (the `nvim.` prefix), verified headless against the real plugin's
   `render.open` during development.
