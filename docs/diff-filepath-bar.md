@@ -8,7 +8,17 @@ header. The buffer text is never modified: the bar is pure extmarks.
 ```
 󰄱 󰦪 dir0/file108.txt +3 -3
 󰄵 󰦪 dir0/file108.txt +3 -3   <- viewed (`<space>`)
+󰄱  backend/types/index.ts -20   <- deleted
 ```
+
+A **deleted** file takes the diff-removed icon in red instead of a filetype
+glyph, and is named from the `diff --git` command line: git writes
+`+++ /dev/null` for the new side, so there is neither a path nor a filetype to
+read off it, and the bar used to say `/dev/null` with a generic file glyph.
+`M.parse_blocks` makes the same fall-back `block_path` always made for the
+sidebar, which is why the tree named these correctly all along. Only the
+deleted side overrides the icon — an added file writes `--- /dev/null` on the
+*old* side and keeps its filetype glyph.
 
 The leading **review checkbox** is GitHub's per-file "Viewed"
 (`lib.Diff.toggle_viewed`, docs/diff-tree.md). It is drawn in both states,
@@ -48,7 +58,8 @@ the block's 0-based header row:
 - `hl_group = 'DiffFileBar'` with `hl_eol = true` is what *would* wash the
   rest of the screen line, if that group carried anything (see below).
 - `virt_text` with `virt_text_pos = 'inline'` stands the bar in its place:
-  `{checkbox, DiffFileBar(Un)Viewed}`, `{icon, mini.icons hl}`,
+  `{checkbox, DiffFileBar(Un)Viewed}`, `{icon, mini.icons hl}` (or
+  `{removed icon, DiffFileBarDeleted}` for a deletion),
   `{path, DiffFileBarPath}`, and the `+N -M` change counts split into their
   add/remove sides: `{'+N', DiffFileBarAdd}`, `{'-M', DiffFileBarDel}` — the
   same green/red the DiffTree's file rows paint them with, which links
@@ -85,7 +96,7 @@ context buffer.
 `M.tree_rows` (the `:DiffTree` sidebar). Each block:
 
 ```
-{ row, lnum, path, icon, icon_hl, adds, dels, summary }
+{ row, lnum, path, deleted, icon, icon_hl, adds, dels, summary }
 ```
 
 ## Highlight groups
@@ -115,6 +126,9 @@ foreground instead:
 - `DiffFileBarViewed` / `DiffFileBarUnviewed` — the checkbox: `DiagnosticOk`'s
   green when ticked, `Comment`'s grey when empty (legible, but not competing
   with the path beside it).
+- `DiffFileBarDeleted` — the icon a deleted file wears. Linked to
+  `DiffFileBarDel` so it is the same red as the `-N` beside it by
+  construction. (That one is the *count*; this one is the *icon*.)
 - `DiffFileBarAdd` / `DiffFileBarDel` — the change counts, as coloured digits:
   `DiagnosticOk`'s green and `DiagnosticError`'s red, so they read like the
   lines they count. The fg is explicit because a virt_text chunk inherits its

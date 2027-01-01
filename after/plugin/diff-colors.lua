@@ -72,6 +72,11 @@ local function apply()
   -- The review checkbox (`<space>`, lib.Diff.toggle_viewed).
   vim.api.nvim_set_hl(0, 'DiffFileBarViewed', { fg = add_fg })
   vim.api.nvim_set_hl(0, 'DiffFileBarUnviewed', { fg = quiet_fg })
+  -- A deleted file's icon, standing in for the filetype glyph it has no file
+  -- left to take one from. Linked, not copied: it is the same "this is gone"
+  -- red as the `-N` beside it and should never drift from it. Note this is
+  -- the *icon* -- `DiffFileBarDel` is the count.
+  vim.api.nvim_set_hl(0, 'DiffFileBarDeleted', { link = 'DiffFileBarDel' })
   -- Hover palette: an extmark's hl_group cannot restyle another extmark's
   -- virt_text, so a hovered bar is re-emitted wearing these instead. The one
   -- place a background survives -- this is a selection, and the only signal
@@ -80,6 +85,7 @@ local function apply()
   vim.api.nvim_set_hl(0, 'DiffFileBarHoverPath', { bg = hover_bg, fg = path_fg })
   vim.api.nvim_set_hl(0, 'DiffFileBarHoverViewed', { bg = hover_bg, fg = add_fg })
   vim.api.nvim_set_hl(0, 'DiffFileBarHoverUnviewed', { bg = hover_bg, fg = quiet_fg })
+  vim.api.nvim_set_hl(0, 'DiffFileBarHoverDeleted', { bg = hover_bg, fg = del_fg })
 
   -- A closed `block` fold is a bar and nothing else, so it gets the bar's
   -- (absent) background rather than `Folded`'s -- mapped per window with

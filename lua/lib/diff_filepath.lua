@@ -43,7 +43,14 @@ local function chunks_for(block, bufnr, hovered)
     (viewed and Diff.viewed_icon or Diff.unviewed_icon) .. ' ',
     base .. (viewed and 'Viewed' or 'Unviewed'),
   }
-  if block.icon ~= '' then
+  -- A **deleted** file wears the diff-removed icon instead of a filetype
+  -- glyph: there is no file left for the type to describe, and the bar is the
+  -- only place the deletion shows -- a `-N` with no `+N` reads like any other
+  -- one-sided change. A mini.icons glyph takes its colour from the filetype;
+  -- this one is red, because that is the whole point of it.
+  if block.deleted then
+    chunks[#chunks + 1] = { Diff.deleted_icon .. ' ', base .. 'Deleted' }
+  elseif block.icon ~= '' then
     local hl = block.icon_hl and { base, block.icon_hl } or base .. 'Path'
     chunks[#chunks + 1] = { block.icon .. ' ', hl }
   end

@@ -47,6 +47,11 @@ for _, q in ipairs({ BLOCK_QUERY, STATS_QUERY }) do
   end
 end
 
+---What git writes for the absent side of a file that was added or deleted.
+---A path equal to it is not a path: it is how the patch says the file is not
+---there on that side.
+local DEV_NULL = '/dev/null'
+
 ---Start row of the `block` a node belongs to, or nil.
 ---@param node TSNode
 ---@return integer?
@@ -133,7 +138,7 @@ end
 ---glyph + hl, and the `+N -M` change summary. Shared by M.tree_rows and
 ---the inline filepath bars (lib.diff_filepath).
 ---@param bufnr number
----@return table[] blocks {row, lnum, path, icon, icon_hl, adds, dels, summary}
+---@return table[] blocks {row, lnum, path, deleted, icon, icon_hl, adds, dels, summary}
 M.parse_blocks = function(bufnr)
   local tree = vim.treesitter.get_parser(bufnr):parse()[1]
   local root = tree:root()
@@ -146,9 +151,18 @@ M.parse_blocks = function(bufnr)
   for _, match in BLOCK_QUERY:iter_matches(root, bufnr, 0, -1) do
     local block = match[block_cap] and match[block_cap][1]
     if block then
-      -- `+++ b/x` when present (cleanest); otherwise the last command filename
-      local name_node = (match[new_cap] and match[new_cap][1]) or (match[file_cap] and match[file_cap][1])
-      local path = name_node and new_path(name_node, bufnr) or ''
+      -- `+++ b/x` when present (cleanest), except for a deletion, where git
+      -- writes `+++ /dev/null` and the file's name survives only on the
+      -- `diff --git` command line -- the same fall-back block_path makes for
+      -- the tree, which is why the sidebar has always named these correctly
+      -- while the bar read `/dev/null`.
+      local new_node = match[new_cap] and match[new_cap][1]
+      local path = new_node and new_path(new_node, bufnr) or ''
+      local deleted = path == DEV_NULL
+      if path == '' or deleted then
+        local file_node = match[file_cap] and match[file_cap][1]
+        path = file_node and new_path(file_node, bufnr) or ''
+      end
       local icon, icon_hl = file_icon(path)
       local s = stats[block:start()]
       local adds = s and s.adds or 0
@@ -157,6 +171,7 @@ M.parse_blocks = function(bufnr)
         row = block:start(),
         lnum = block:range() + 1,
         path = path,
+        deleted = deleted,
         icon = icon,
         icon_hl = icon_hl,
         adds = adds,
@@ -327,6 +342,13 @@ local VIEWED_ICON = '󰄵'
 M.viewed_icon = VIEWED_ICON
 M.unviewed_icon = '󰄱'
 
+---The icon a **deleted** file's bar wears in place of a filetype glyph
+---(nf-cod-diff_removed, one cell). There is no file left to name a type for,
+---and a deletion is the one change worth spotting without reading the
+---counts -- so it gets the one icon in the bar that is not about what the
+---file is.
+M.deleted_icon = ''
+
 ---The blank gutter every row is rendered with, and what a viewed row's looks
 ---like instead. **Two cells, not one**: the glyph needs a space after it or it
 ---runs into the row's first character, and the blank has to be just as wide or
@@ -371,7 +393,7 @@ local function block_path(block, bufnr)
       new_file_text = new_path(child, bufnr)
     end
   end
-  if new_file_text and new_file_text ~= '/dev/null' then
+  if new_file_text and new_file_text ~= DEV_NULL then
     return new_file_text
   end
   return command_text or ''
@@ -401,9 +423,9 @@ local function block_status(block, bufnr)
         return 'R'
       end
     elseif t == 'old_file' then
-      old_null = new_path(child, bufnr) == '/dev/null'
+      old_null = new_path(child, bufnr) == DEV_NULL
     elseif t == 'new_file' then
-      new_null = new_path(child, bufnr) == '/dev/null'
+      new_null = new_path(child, bufnr) == DEV_NULL
     end
   end
   if new_null then
