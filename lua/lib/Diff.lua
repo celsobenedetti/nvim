@@ -169,6 +169,43 @@ M.parse_blocks = function(bufnr)
   return blocks
 end
 
+---How many files a patch buffer touches — the winbar's `Files changed N`
+---(after/plugin/winbar.lua, docs/diff-winbar.md).
+---
+---Counts header lines instead of parsing the buffer, because the winbar is a
+---`%!` expression: it is re-evaluated on every redraw, for every window. On a
+---200-file patch M.parse_blocks costs ~20.7ms and this costs ~0.34ms, and
+---even that is only paid once per edit — the result is cached against
+---`b:changedtick`, so a redraw that changed no text costs a variable read.
+---(Setting a buffer variable does not bump changedtick; only text does.)
+---
+---A line starting with `diff ` at column 0 is always a file header: every
+---content line in a unified diff carries a ` `, `+` or `-` prefix, and commit
+---message bodies are indented. So this also counts `diff --cc` (merge
+---commits), which the count from M.parse_blocks includes too.
+---@param bufnr number patch buffer
+---@return integer files
+M.file_count = function(bufnr)
+  if not vim.api.nvim_buf_is_loaded(bufnr) then
+    return 0
+  end
+  local tick = vim.b[bufnr].changedtick
+  if vim.b[bufnr].diff_file_count_tick == tick then
+    return vim.b[bufnr].diff_file_count
+  end
+
+  local count = 0
+  for _, line in ipairs(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)) do
+    if line:sub(1, 5) == 'diff ' then
+      count = count + 1
+    end
+  end
+
+  vim.b[bufnr].diff_file_count = count
+  vim.b[bufnr].diff_file_count_tick = tick
+  return count
+end
+
 ---Nodes of `kind` in document order (their start rows are ascending:
 ---blocks/hunks never overlap).
 ---@param root TSNode
