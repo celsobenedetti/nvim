@@ -3,11 +3,15 @@
 --- `git`, the filetype fugitive hardcodes on its patch buffers — :Git diff,
 --- :Git show, :Diff's own tab, :Git log -p, …).
 ---
---- Two consumers:
+--- Three consumers:
 --- - `:DiffTree` (after/plugin/DiffTree.lua, M.open_tree) — a left-side tree
 ---   sidebar grouping the buffer's per-file `block`s and their `hunk`s by
 ---   parent directory, with hover/fold/stage/viewed-mark interaction
 ---   (docs/diff-tree.md).
+--- - Auto-refresh (M.attach_refresh, M.refresh_patch) — re-runs the buffer's
+---   own diff in place when the worktree or index moves, so a patch buffer
+---   stays current the way fugitive's status buffer does
+---   (docs/diff-refresh.md).
 --- - Per-file navigation shared with after/ftplugin/git.lua's patch-buffer
 ---   keymaps and lib.remark_diff: M.goto_node, M.cursor_block_path,
 ---   M.hunk_rows, M.file_location, M.open_cursor_file.

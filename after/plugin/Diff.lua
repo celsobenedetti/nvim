@@ -4,7 +4,8 @@
 ---
 --- Both panes keep themselves current (see the FugitivePager hook below):
 --- fugitive refreshes its own status buffer, and lib.Diff.attach_refresh does
---- the same for the patch — stage a file on the left and it leaves the right.
+--- the same for the patch — stage a file on the left and it leaves the right
+--- (docs/diff-refresh.md).
 ---
 
 -- Git fugitive summary ocupies 1/RATIO of the screen on the left
