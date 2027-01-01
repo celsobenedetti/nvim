@@ -4,8 +4,9 @@
 -- (the tree has no row for any one hunk, so the smallest region `<space>`
 -- reaches from the diff buffer is a file) for a no-arg `:Diff`
 -- (`diff_stageable`), that focus stays in the diff window across the
--- refresh, the viewed toggle on a non-stageable diff, and that a closed tree
--- is a no-op rather than an error.
+-- refresh, the viewed toggle on a non-stageable diff, that the toggle needs
+-- no sidebar (the `:Review` case), and that staging without one warns rather
+-- than erroring.
 --
 -- Run via `make test-integration` (nvim --headless -u NONE -l).
 
@@ -183,13 +184,37 @@ feed('<space>')
 assert_eq(next(vim.b[buf2].diff_tree_viewed or {}), nil, 'second press cleared the mark')
 
 -- ------------------------------------------------------------------
--- No tree open: a warning, not an error, and nothing changes.
+-- No tree open: the viewed toggle still works. This is the `:Review` case --
+-- it opens a patch beside the PR body and no sidebar at all, and marking
+-- files off is most of what a review is.
 -- ------------------------------------------------------------------
 Diff.open_tree() -- toggles the sidebar shut (focus is in the diff window)
 assert_eq(select(2, tree_window()), nil, 'tree closed')
 vim.api.nvim_set_current_win(win2)
+
+vim.api.nvim_win_set_cursor(win2, { body, 0 })
 local ok = pcall(feed, '<space>')
 assert_true(ok, '`<space>` with no tree did not error')
-assert_eq(next(vim.b[buf2].diff_tree_viewed or {}), nil, 'still nothing viewed')
+assert_eq(vim.b[buf2].diff_tree_viewed, { ['f:lua/a.txt'] = true }, 'marked viewed with no sidebar open')
+
+feed('<space>')
+assert_eq(next(vim.b[buf2].diff_tree_viewed or {}), nil, 'and cleared again')
+
+-- A line outside any file section (the very first line of a diff is inside
+-- the first block, so use an empty buffer) decides nothing.
+assert_eq(Diff.toggle_viewed(vim.api.nvim_create_buf(false, true)), nil, 'no file section under the cursor')
+
+-- ------------------------------------------------------------------
+-- Staging, unlike the mark, does need the tree: the region it feeds
+-- `git apply --cached` is a tree row's range. A warning, not an error.
+-- ------------------------------------------------------------------
+run('git', 'reset', '-q')
+local buf3, win3 = open_diff(true)
+Diff.open_tree() -- shut again: open_diff leaves focus in the diff window
+assert_eq(select(2, tree_window()), nil, 'tree closed for the stageable diff')
+vim.api.nvim_set_current_win(win3)
+vim.api.nvim_win_set_cursor(win3, { hunk_body_line(buf3, 1), 0 })
+assert_true(pcall(feed, '<space>'), '`<space>` with no tree did not error')
+assert_eq(run('git', 'diff', '--cached', '--', 'lua/a.txt'), '', 'nothing staged without a tree')
 
 print('OK: diff buffer <space>')

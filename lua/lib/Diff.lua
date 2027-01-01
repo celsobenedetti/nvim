@@ -1119,14 +1119,23 @@ local function fold_block(src_win, block_lnum, closed)
   end)
 end
 
----Key a row's viewed flag is stored under: a file by its path (unique for as
----long as the buffer lives, which is exactly how long the flags do). Dir
----headers have no key — a group is viewed when every file in it is.
+---Key a file's viewed flag is stored under: its path (unique for as long as
+---the buffer lives, which is exactly how long the flags do), namespaced so
+---the state table can grow other kinds of key later.
+---@param path string
+---@return string
+local function path_key(path)
+  return 'f:' .. path
+end
+
+---Key a tree row's viewed flag is stored under. Only a file row has one: a
+---dir header is derived (viewed when every file in its group is), and a hunk
+---row carries no flag of its own.
 ---@param row table
 ---@return string?
 local function viewed_key(row)
   if row.kind == 'block' then
-    return 'f:' .. row.path
+    return path_key(row.path)
   end
   return nil
 end
@@ -1238,7 +1247,7 @@ end
 ---@param path string as the patch spells it (root-relative)
 ---@return boolean
 M.file_viewed = function(bufnr, path)
-  return viewed_state(bufnr)['f:' .. path] == true
+  return viewed_state(bufnr)[path_key(path)] == true
 end
 
 ---Mirror the flags into the diff buffer: the file flags ride in
@@ -1252,15 +1261,57 @@ local function paint_viewed_src(src_buf)
   end
 end
 
+---Set the viewed flag of `targets` and mirror it onto every surface that
+---shows it: the file's bar in the patch buffer, the gutter of its row in the
+---sidebar when one is open, and its fold — a file that just became viewed
+---folds shut, the same section `zc` closes, and unfolds when the flag is
+---cleared, so what is left open is what is left to review.
+---
+---The one place the flags are written, for both `<space>` keys
+---(M.tree_toggle_viewed from the sidebar, M.toggle_viewed from the patch
+---buffer); they differ only in how they work out which files a press decides.
+---@param src_buf integer patch buffer — the flags live on it, not on the tree
+---@param targets { path: string, lnum: integer }[] file blocks, `lnum` its `diff --git` line
+---@param viewed boolean
+---@param src_win? integer window showing src_buf, for the folds
+local function set_viewed(src_buf, targets, viewed, src_win)
+  local state = viewed_state(src_buf)
+
+  -- Only the files this press actually moves fold: a dir header decides its
+  -- whole group, most of which may already agree with it.
+  local moved = {}
+  for _, target in ipairs(targets) do
+    local key = path_key(target.path)
+    if (state[key] == true) ~= viewed then
+      moved[#moved + 1] = target
+    end
+    state[key] = viewed or nil
+  end
+
+  -- `vim.b` hands back a copy, so the table has to go back in whole.
+  vim.b[src_buf].diff_tree_viewed = state
+  paint_viewed_src(src_buf)
+
+  -- The sidebar is optional (`:Review` opens none), so it is repainted if it
+  -- happens to be there rather than being the thing that drives this.
+  local tree_win = vim.b[src_buf].diff_tree_win
+  if tree_win and vim.api.nvim_win_is_valid(tree_win) then
+    paint_viewed(vim.api.nvim_win_get_buf(tree_win))
+  end
+
+  if src_win and vim.api.nvim_win_is_valid(src_win) then
+    for _, target in ipairs(moved) do
+      fold_block(src_win, target.lnum, viewed)
+    end
+  end
+end
+
 ---`<space>` in the tree: mark the row under the cursor viewed, or clear it
 ---again. GitHub's review checkbox, with its propagation: a **file** row
 ---decides itself, a **dir** header its whole group at once.
 ---
----A file that just became viewed then folds shut in the diff buffer — the
----same section `zc` closes — and unfolds when the flag is cleared, so what is
----left open is what is left to review.
----
----Returns the new flag of the row (nil when there is no row under the cursor).
+---Returns the new flag of the row (nil when the row under the cursor decides
+---no files — none at all, or a hunk row, which has no flag of its own).
 ---Exposed for the headless test.
 ---@param tree_buf integer
 ---@param idx? integer tree row (1-based), default the one under the cursor
@@ -1274,38 +1325,47 @@ M.tree_toggle_viewed = function(tree_buf, idx)
     return nil
   end
 
-  local state = viewed_state(src_buf)
-  local viewed = not row_viewed(rows, state, idx)
+  local viewed = not row_viewed(rows, viewed_state(src_buf), idx)
 
   -- The file rows this press decides: the group's for a dir header, itself
   -- for a file row.
-  local files = row.kind == 'dir' and group_indices(rows, idx) or { idx }
-
-  -- Their state before the press, so only a file that actually changed folds.
-  local was = {}
-  for _, i in ipairs(files) do
-    was[i] = state[viewed_key(rows[i])] == true
-  end
-
-  for _, i in ipairs(files) do
-    state[viewed_key(rows[i])] = viewed or nil
-  end
-
-  -- `vim.b` hands back a copy, so the table has to go back in whole.
-  vim.b[src_buf].diff_tree_viewed = state
-  paint_viewed(tree_buf)
-  paint_viewed_src(src_buf)
-
-  local src_win = tree_src_win(tree_buf)
-  if src_win then
-    for _, i in ipairs(files) do
-      local now = state[viewed_key(rows[i])] == true
-      if now ~= was[i] then
-        fold_block(src_win, rows[i].lnum, now)
-      end
+  local targets = {}
+  for _, i in ipairs(row.kind == 'dir' and group_indices(rows, idx) or { idx }) do
+    if rows[i].kind == 'block' then
+      targets[#targets + 1] = { path = rows[i].path, lnum = rows[i].lnum }
     end
   end
+  if #targets == 0 then
+    return nil
+  end
 
+  set_viewed(src_buf, targets, viewed, tree_src_win(tree_buf))
+  return viewed
+end
+
+---`<space>` in the patch buffer itself: toggle the viewed mark of the file
+---section the cursor is in — the sidebar-free twin of M.tree_toggle_viewed,
+---and the only one `:Review` can use, since it opens no tree. Same flags,
+---same surfaces, same fold; it just reads the file off the cursor (the
+---`block` treesitter node it sits in) instead of off a tree row.
+---
+---The cursor is left where it is. A file that folds shut under it lands it on
+---the fold's first line, which is the file's own bar — the checkbox that just
+---changed.
+---@param src_buf integer patch buffer (0 resolves to the current one)
+---@return boolean? the new flag, nil when the cursor is in no file section
+M.toggle_viewed = function(src_buf)
+  src_buf = (not src_buf or src_buf == 0) and vim.api.nvim_get_current_buf() or src_buf
+  local block = block_at(src_buf, vim.fn.line('.') - 1)
+  local path = block and block_path(block, src_buf) or ''
+  if path == '' then
+    return nil
+  end
+
+  local src_win = vim.fn.bufwinid(src_buf)
+  local target = { path = path, lnum = select(1, block:range()) + 1 }
+  local viewed = not M.file_viewed(src_buf, path)
+  set_viewed(src_buf, { target }, viewed, src_win ~= -1 and src_win or nil)
   return viewed
 end
 
@@ -1793,10 +1853,13 @@ end
 
 ---`<space>` in the **diff buffer**: the same row action the tree binds, on the
 ---file section the diff cursor sits in. Stages it in a no-arg `:Diff`
----(`diff_stageable`), toggles its viewed mark
----otherwise, so the review flow works from either window without hopping to
----the sidebar. The tree holds the rows and the marks, so it has to be open;
----`s` toggles it from here.
+---(`diff_stageable`), toggles its viewed mark otherwise, so the review flow
+---works from either window without hopping to the sidebar.
+---
+---The viewed toggle needs no sidebar (M.toggle_viewed reads the file off the
+---cursor), which is what makes `<space>` work in `:Review`, where there is
+---none. Staging still does: the region it feeds `git apply --cached` is a
+---tree row's range (row_patch). `s` opens the tree from here.
 ---
 ---Unlike the tree's `<space>` this leaves the cursor where it is: in the tree
 ---the press advances a row, here advancing would scroll the diff away from
@@ -1804,7 +1867,11 @@ end
 ---@param src_buf integer diff buffer (0 resolves to the current one)
 ---@return boolean? the new viewed flag, or true when staged
 M.src_row_action = function(src_buf)
-  src_buf = src_buf == 0 and vim.api.nvim_get_current_buf() or src_buf
+  src_buf = (not src_buf or src_buf == 0) and vim.api.nvim_get_current_buf() or src_buf
+  if not vim.b[src_buf].diff_stageable then
+    return M.toggle_viewed(src_buf)
+  end
+
   local tree_win = vim.b[src_buf].diff_tree_win
   if not tree_win or not vim.api.nvim_win_is_valid(tree_win) then
     vim.notify('Diff: no file tree open (`s` opens it)', vim.log.levels.WARN)
@@ -1816,10 +1883,7 @@ M.src_row_action = function(src_buf)
   if not idx then
     return nil
   end
-  if vim.b[src_buf].diff_stageable then
-    return M.tree_stage_row(tree_buf, idx)
-  end
-  return M.tree_toggle_viewed(tree_buf, idx)
+  return M.tree_stage_row(tree_buf, idx)
 end
 
 ---Focus the section under the tree cursor in the diff window: park it at the

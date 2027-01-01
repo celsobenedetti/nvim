@@ -92,6 +92,19 @@ vim.keymap.set('n', 'ga', function()
   lib.git.add(path)
 end, { buffer = 0, desc = 'git: git add -p file under cursor' })
 
+-- `<space>` is the row action on the section under the cursor, the same one
+-- the tree binds (lib.Diff.src_row_action): in a no-arg `:Diff` (the
+-- *unstaged* working tree) it git-adds that file, everywhere else -- a
+-- `:Review`, a `<rev>` diff, `--cached` -- it toggles the file's viewed mark,
+-- GitHub's review checkbox, which folds the file shut once it is ticked.
+-- Only staging needs the sidebar open; the mark does not.
+--
+-- Buffer-local, so it shadows `<leader>` only inside patch buffers -- the
+-- same trade the tree makes, for the same review flow.
+vim.keymap.set('n', '<space>', function()
+  lib.Diff.src_row_action(0)
+end, { buffer = 0, desc = 'diff: toggle viewed (or stage the section, in an unstaged diff)' })
+
 -- `gf` opens the file of the section under the cursor at the line the patch
 -- points at: a hunk body line maps through the `@@` header onto the new side,
 -- anywhere else in a section lands on line 1 (lib.Diff.file_location). It goes
