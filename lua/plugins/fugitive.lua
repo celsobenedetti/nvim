@@ -29,6 +29,7 @@ return {
   {
     'tpope/vim-fugitive',
     cmd = { 'Git', 'Gclog' },
+    keys = { { '<leader>gL', ':Gclog<CR>', desc = 'fugitive: Git log' } },
     -- Fugitive's own remap hook (s:Map in autoload/fugitive.vim): any entry
     -- here is substituted for the given lhs when it builds its buffer-local
     -- maps, so `=` (toggle inline diff) becomes `<Tab>` everywhere it's bound,
