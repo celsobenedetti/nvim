@@ -4,7 +4,7 @@ A `:DiffView`/`:DiffQf` tab re-runs its `Git diff`/`Git show` and rebuilds its
 tree/quickfix in place — closes its tab, reopens it on the same args
 (`lib.Diff.open`/`open_qf`, untouched), `tabmove`s it back into position —
 whenever the worktree might have changed: on `FocusGained` and on `TabEnter`
-into the Diff tab (`after/plugin/Diff.lua`). No filesystem watcher; both are
+into the Diff tab (`after/plugin/DiffView.lua`). No filesystem watcher; both are
 cheap, infrequent events and a `git diff` is cheap to redo.
 
 ## Why not `User FugitiveChanged`
@@ -32,7 +32,7 @@ simpler and has nothing to do with that event: `FocusGained` while it is the
 *current window* unconditionally reloads it (`s:ReloadWinStatus`, no
 staleness check beyond "a `.git/HEAD` mtime cache got invalidated"), and
 `BufEnter`/`TabEnter` on it does the same when you switch into it
-(`augroup fugitive_status`). This is what `after/plugin/Diff.lua` mirrors —
+(`augroup fugitive_status`). This is what `after/plugin/DiffView.lua` mirrors —
 scanning the whole current tab's windows rather than just the current buffer,
 since the default `:DiffView` entry point leaves focus on the **tree**
 sidebar, not the patch buffer `diff_refresh_args` lives on.

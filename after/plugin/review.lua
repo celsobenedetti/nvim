@@ -1,7 +1,7 @@
 --- `:Review [number]`: PR review in a new tab, tab-named after the PR title —
 --- the PR body as a throwaway markdown buffer (left 1/3) and a fugitive
 --- `Git diff -p <baseRefOid>...<headRefOid>` (right 2/3). Mirrors `:Diff`'s
---- split proportions (after/plugin/diff-split.lua).
+--- split proportions (after/plugin/Diff.lua).
 ---
 --- `:Review`      -> `gh pr view` (PR of the current branch)
 --- `:Review 123`  -> `gh pr view 123`

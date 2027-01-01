@@ -32,7 +32,7 @@ keeps the tree in sync.
   (`filetype=diff-tree`) and `:DiffQf` the quickfix list. `:DiffQf` is
   the older quickfix-of-files flavour (`lib.Diff.open_qf`); both share
   `patch_tab()`, which opens the fugitive tab (`tab Git <args>`) and waits for
-  its job. See `after/plugin/Diff.lua`.
+  its job. See `after/plugin/DiffView.lua`.
 
   A no-arg `:Diff` is `:Git diff`, the **unstaged working tree** — the same
   fugitive buffer every other form uses, so untracked files (which plain
@@ -40,7 +40,7 @@ keeps the tree in sync.
   row like any other (`git apply --cached` creates the index entry); the
   refill after a stage runs the same `git diff`, so a staged file leaves the
   view.
-- `:DiffTree` (any buffer that parses as `diff`) — see `after/plugin/Diff.lua`.
+- `:DiffTree` (any buffer that parses as `diff`) — see `after/plugin/DiffView.lua`.
 - `glt` and `s` in `filetype=git` patch buffers — see `after/ftplugin/git.lua`.
   `s` is the quick toggle and is bound in the tree buffer too, so one key opens
   and closes the sidebar from either side. Being buffer-local it shadows

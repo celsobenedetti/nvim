@@ -8,7 +8,7 @@
 --- <mods> for the bare form only. Everything else is passed through
 --- untouched: `:Git <args>` (`:Git diff`, `:Git show`, `:Git push`, …),
 --- `:Git!` (preview window) and any explicit modifier — `:tab Git` as used by
---- `:Diff` (after/plugin/diff-split.lua), `:botright Git`, `:vertical Git`, …
+--- `:Diff` (after/plugin/Diff.lua), `:botright Git`, `:vertical Git`, …
 
 --- The split modifiers fugitive's own s:Mods() treats as "user picked a
 --- direction", plus `vertical`.

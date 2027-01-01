@@ -4,9 +4,9 @@
 -- watcher: `FocusGained` while a Diff tab's window is current, and `TabEnter`
 -- when switching into it, both re-run the same `Git diff`/`Git show` and
 -- replace the tab's content (lib.Diff.refresh, registered by
--- after/plugin/Diff.lua). `User FugitiveChanged` fires only for fugitive's own
+-- after/plugin/DiffView.lua). `User FugitiveChanged` fires only for fugitive's own
 -- git-mutating `:Git` commands, never for an external change or a plain
--- refocus, so it isn't the hook used here (see after/plugin/Diff.lua).
+-- refocus, so it isn't the hook used here (see after/plugin/DiffView.lua).
 --
 -- Run via `make test-integration` (nvim --headless -u NONE -l).
 
@@ -43,7 +43,7 @@ local Diff = require('lib.Diff')
 -- Registers the FocusGained/TabEnter autocmds under test (and the user
 -- commands, unused here — tests call lib.Diff directly, same as the other
 -- `:Diff*` integration tests).
-vim.cmd('luafile ' .. cwd .. '/after/plugin/Diff.lua')
+vim.cmd('luafile ' .. cwd .. '/after/plugin/DiffView.lua')
 
 -- ------------------------------------------------------------------
 -- A throwaway repo: one tracked file, one unstaged change.

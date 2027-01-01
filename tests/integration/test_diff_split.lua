@@ -15,7 +15,7 @@ local lazy = vim.fn.expand('~/.local/share/nvim/lazy')
 vim.opt.rtp:append(lazy .. '/vim-fugitive')
 vim.cmd('runtime plugin/fugitive.vim')
 -- Under -u NONE, after/plugin files are never sourced.
-vim.cmd('luafile after/plugin/diff-split.lua')
+vim.cmd('luafile after/plugin/Diff.lua')
 
 local function assert_eq(got, want, msg)
   if vim.inspect(got) ~= vim.inspect(want) then
