@@ -20,7 +20,7 @@ local agenda_views = {
       },
     },
   },
-  T = {
+  c = {
     description = 'Engage',
     types = {
       -- {
@@ -77,7 +77,7 @@ local agenda_views = {
       },
     },
   },
-  c = {
+  C = {
     description = 'calendar',
     types = {
       {
@@ -186,7 +186,7 @@ return {
         '<leader>T',
         function()
           lib.notes.focus_or_create_notes_tab(function()
-            vim.cmd(':Org agenda T')
+            vim.cmd(':Org agenda a')
           end)
         end,
         desc = 'Org: agenda today',
