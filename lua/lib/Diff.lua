@@ -1610,6 +1610,132 @@ M.apply_patch = function(bufnr, lines, tree_row)
   return true
 end
 
+---How long to sit on a trigger before replaying, in ms. Long enough to
+---collapse a burst into one `git diff` (a `:wa` over twenty buffers is twenty
+---BufWritePost; one `:Git add -A` fires FugitiveChanged more than once),
+---short enough that a refresh still reads as instant.
+local REFRESH_DEBOUNCE_MS = 80
+
+---Keep `bufnr`'s patch text in sync with the repo for as long as the buffer
+---lives — the way fugitive keeps its own status buffer current, which a
+---`:Git diff` pager buffer otherwise never does: it is a one-shot capture of
+---a finished job, and even `:edit` only re-reads the stale temp file behind
+---it rather than re-running git.
+---
+---Fires on the same events fugitive hooks for its status buffer, so the two
+---panes of a `:Diff` tab move together. `User FugitiveChanged` is the one
+---that matters most (staging from the status pane) but it is nowhere near
+---enough on its own — fugitive only broadcasts it after its *own* git-mutating
+---commands. Verified against a real repo: a buffer `:write` fires it zero
+---times, so does an external write plus FocusGained, so does `:!git add -A`;
+---`:Git add -A` fires it once. The low-level triggers call
+---`fugitive#DidChange(0)`, which returns before the broadcast.
+---
+---Work is avoided rather than throttled away:
+---* a buffer with no window in the current tabpage only gets a dirty mark,
+---  and is replayed when it next comes on screen (BufEnter/WinEnter/TabEnter)
+---  — a Diff tab in the background costs nothing,
+---* bursts are debounced into one run (REFRESH_DEBOUNCE_MS),
+---* and a replay whose output matches the buffer touches nothing at all
+---  (M.apply_patch), which is the common case for FocusGained.
+---
+---Declines buffers whose diff cannot change (see replayable), so attaching it
+---to every fugitive pager buffer is safe.
+---@param bufnr integer patch buffer
+---@return boolean attached
+M.attach_refresh = function(bufnr)
+  if vim.b[bufnr].diff_refresh_group then
+    return true
+  end
+  if vim.fn.exists('*fugitive#Result') == 0 then
+    return false
+  end
+  local args = vim.fn['fugitive#Result'](bufnr).args
+  if type(args) ~= 'table' or #args == 0 or not replayable(args) then
+    return false
+  end
+
+  local group = vim.api.nvim_create_augroup('lib.diff.refresh.' .. bufnr, { clear = true })
+  vim.b[bufnr].diff_refresh_group = group
+  local timer = vim.uv.new_timer()
+  local dirty = false
+
+  local function teardown()
+    if timer and not timer:is_closing() then
+      timer:stop()
+      timer:close()
+    end
+    pcall(vim.api.nvim_del_augroup_by_id, group)
+  end
+
+  ---Replay now, if the buffer is still alive and someone can see it.
+  local function flush()
+    if not vim.api.nvim_buf_is_loaded(bufnr) then
+      return teardown()
+    end
+    -- Off screen: keep the dirty mark and let the next enter event spend the
+    -- work, when it is worth spending.
+    if vim.fn.bufwinid(bufnr) == -1 then
+      return
+    end
+    dirty = false
+    M.refresh_patch(bufnr)
+  end
+
+  local function mark_dirty()
+    dirty = true
+    if timer and not timer:is_closing() then
+      -- Re-arms an already-running timer: the debounce window restarts with
+      -- every trigger, so a burst replays once, after it.
+      timer:start(REFRESH_DEBOUNCE_MS, 0, vim.schedule_wrap(flush))
+    end
+  end
+
+  local function flush_if_dirty()
+    if dirty then
+      flush()
+    end
+  end
+
+  vim.api.nvim_create_autocmd('User', {
+    group = group,
+    pattern = 'FugitiveChanged',
+    callback = mark_dirty,
+  })
+  -- Fugitive's own low-level set, minus FileChmodPost (which this nvim does
+  -- not have), plus TermLeave: a `git` run in an `:terminal` fires none of the
+  -- others — no focus change, and terminal jobs are not ShellCmdPost.
+  vim.api.nvim_create_autocmd({ 'BufWritePost', 'ShellCmdPost', 'FocusGained', 'TermLeave' }, {
+    group = group,
+    callback = mark_dirty,
+  })
+  -- Catching up a background tab. TabEnter is not buffer-local, so it checks
+  -- visibility itself (via flush).
+  vim.api.nvim_create_autocmd({ 'BufEnter', 'WinEnter' }, {
+    group = group,
+    buffer = bufnr,
+    callback = flush_if_dirty,
+  })
+  vim.api.nvim_create_autocmd('TabEnter', { group = group, callback = flush_if_dirty })
+  -- The patch buffer is `bufhidden=delete`, so this is not hypothetical
+  -- tidiness: hiding the window is the end of the buffer, and of the timer.
+  vim.api.nvim_create_autocmd({ 'BufUnload', 'BufWipeout' }, {
+    group = group,
+    buffer = bufnr,
+    callback = teardown,
+  })
+
+  -- `R` forces one, for the changes nothing can tell us about. Free to take:
+  -- fugitive binds it only in its status buffer (to "Reloading is automatic",
+  -- which is now true here too), and normal-mode `R` is Replace, useless in a
+  -- buffer that is `nomodifiable` anyway.
+  vim.keymap.set('n', 'R', function()
+    M.refresh_patch(bufnr)
+  end, { buffer = bufnr, desc = 'Diff: re-run this diff now' })
+
+  return true
+end
+
 ---`<space>` in the tree of a no-arg `:Diff` (the unstaged working tree):
 ---stage the region under the cursor — the whole file for a file row, every
 ---file of the group for a dir header — by feeding that patch to
