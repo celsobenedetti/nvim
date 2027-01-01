@@ -23,9 +23,14 @@ local ns = vim.api.nvim_create_namespace('nvim.diff_filepath')
 --- Build the `[text, hl]` virt_text chunks for one block header. When
 --- `hovered`, use the Hover palette variants (same text, see M.set_hover);
 --- the icon stacks the base range group beneath it for a shared background.
---- A file flagged viewed in the DiffTree (`<space>`, lib.Diff.tree_toggle_viewed)
---- leads with the same `` its tree row shows — as a chunk of the bar,
---- because no later extmark can restyle this one's virt_text.
+--- Every bar leads with a **review checkbox**: ticked for a file flagged
+--- viewed (`<space>`, lib.Diff.toggle_viewed), empty otherwise. GitHub's
+--- per-file "Viewed", and the only thing on the line saying the file can be
+--- marked at all -- which is why the box is drawn in both states rather than
+--- appearing out of nothing when ticked. Both glyphs are one cell wide, so
+--- ticking a file shifts nothing after it. It is a chunk of the bar rather
+--- than a mark layered over it, because no later extmark can restyle this
+--- one's virt_text.
 ---@param block table from lib.Diff.parse_blocks
 ---@param bufnr integer the patch buffer, for the viewed flag
 ---@param hovered boolean
@@ -33,9 +38,11 @@ local ns = vim.api.nvim_create_namespace('nvim.diff_filepath')
 local function chunks_for(block, bufnr, hovered)
   local base = hovered and 'DiffFileBarHover' or 'DiffFileBar'
   local chunks = {}
-  if Diff.file_viewed(bufnr, block.path) then
-    chunks[#chunks + 1] = { Diff.viewed_icon .. ' ', base .. 'Viewed' }
-  end
+  local viewed = Diff.file_viewed(bufnr, block.path)
+  chunks[#chunks + 1] = {
+    (viewed and Diff.viewed_icon or Diff.unviewed_icon) .. ' ',
+    base .. (viewed and 'Viewed' or 'Unviewed'),
+  }
   if block.icon ~= '' then
     local hl = block.icon_hl and { base, block.icon_hl } or base .. 'Path'
     chunks[#chunks + 1] = { block.icon .. ' ', hl }

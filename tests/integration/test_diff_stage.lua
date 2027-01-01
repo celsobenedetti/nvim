@@ -282,10 +282,10 @@ local tree_buf3 = vim.api.nvim_win_get_buf(tree_win3)
 vim.api.nvim_set_current_win(tree_win3)
 vim.api.nvim_win_set_cursor(tree_win3, { 2, 0 }) -- the block row
 feed('<space>')
--- Viewed toggle paints the glyph in the gutter; git is untouched.
+-- Viewed toggle ticks the gutter glyph; git is untouched.
 assert_eq(
   vim.api.nvim_buf_get_lines(tree_buf3, 1, 2, false)[1],
-  '\u{f00c}' .. 'M foo.txt   +1 -1',
+  Diff.viewed_icon .. 'M foo.txt   +1 -1',
   'viewed toggle, no stage'
 )
 assert_eq(index_diff('foo.txt'), '', 'git untouched in non-stageable mode')

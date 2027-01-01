@@ -1,3 +1,101 @@
+--- Highlight groups for the diff surfaces this config draws itself: the
+--- inline filepath bar on each `diff --git` header (lib.diff_filepath), its
+--- review checkbox, the DiffTree sidebar's viewed marks and hover, and the
+--- fold surface patch windows map `Folded` to. Nothing else defines them --
+--- they are invented here -- so without this block they resolve to nothing
+--- and every one of those surfaces renders colourless.
+---
+--- Derived from the active colorscheme instead of from fixed values. The
+--- delta-derived palette this file used to apply (below, commented out) also
+--- restyled DiffAdd/DiffDelete/DiffText/Added/Removed/GitSigns*, which the
+--- colorscheme now defines itself; reviving it wholesale would override the
+--- theme. These groups take their colours *from* those groups instead, so
+--- the bar follows whatever colorscheme is loaded.
+
+---@param name string
+---@return vim.api.keyset.get_hl_info
+local function hl(name)
+  return vim.api.nvim_get_hl(0, { name = name, link = false })
+end
+
+---The first of `names` that defines `field`, or nil when none does -- in
+---which case the attribute is left unset, and a virt_text chunk falls back to
+---the default foreground. That is the right answer for a colorscheme that
+---leaves `Normal` to the terminal, which is exactly when this returns nil.
+---@param field 'fg'|'bg'
+---@param names string[] most specific source first
+---@return integer?
+local function inherit(field, names)
+  for _, name in ipairs(names) do
+    local value = hl(name)[field]
+    if value then
+      return value
+    end
+  end
+  return nil
+end
+
+local function apply()
+  -- The bar's background. TreesitterContext first: the bar is mirrored into
+  -- the sticky context window (render.copy_extmarks, see
+  -- docs/diff-filepath-bar.md), and sharing its background is what makes the
+  -- two read as one surface rather than a bar floating in a popup.
+  local bar_bg = inherit('bg', { 'TreesitterContext', 'Folded', 'CursorLine' })
+  -- Both hover directions -- the sidebar row under the tree cursor, and the
+  -- bar of the file the diff cursor is in -- read as a selection.
+  local hover_bg = inherit('bg', { 'Visual', 'CursorLine' })
+  -- "Settled": the ticked checkbox and the sidebar's gutter glyph.
+  local done_fg = inherit('fg', { 'DiagnosticOk', 'Added', 'diffAdded', 'String' })
+  -- An *empty* checkbox has to be legible -- it is the affordance saying the
+  -- file can be marked at all -- without competing with the path beside it.
+  local quiet_fg = inherit('fg', { 'Comment', 'LineNr' })
+  -- Done, and therefore out of the way: a viewed sidebar row's text.
+  local faded_fg = inherit('fg', { 'LineNr', 'Comment' })
+  -- The path reads as ordinary text.
+  local path_fg = inherit('fg', { 'Normal' })
+
+  -- The bar itself: `DiffFileBar` washes the whole screen line (hl_eol) under
+  -- the concealed header, the rest are its chunks.
+  vim.api.nvim_set_hl(0, 'DiffFileBar', { bg = bar_bg })
+  vim.api.nvim_set_hl(0, 'DiffFileBarPath', { bg = bar_bg, fg = path_fg })
+  -- The ` +N -M` chips wear the diff washes, so the counts read like the
+  -- lines they count. They keep them on hover too: hovering swaps the path
+  -- palette, the counts stay what they mean.
+  vim.api.nvim_set_hl(0, 'DiffFileBarAdd', { bg = inherit('bg', { 'DiffAdd', 'Added' }), fg = done_fg })
+  vim.api.nvim_set_hl(0, 'DiffFileBarDel', { bg = inherit('bg', { 'DiffDelete', 'Removed' }), fg = path_fg })
+  -- The review checkbox (`<space>`, lib.Diff.toggle_viewed).
+  vim.api.nvim_set_hl(0, 'DiffFileBarViewed', { bg = bar_bg, fg = done_fg })
+  vim.api.nvim_set_hl(0, 'DiffFileBarUnviewed', { bg = bar_bg, fg = quiet_fg })
+  -- Hover palette: an extmark's hl_group cannot restyle another extmark's
+  -- virt_text, so a hovered bar is re-emitted wearing these instead.
+  vim.api.nvim_set_hl(0, 'DiffFileBarHover', { bg = hover_bg })
+  vim.api.nvim_set_hl(0, 'DiffFileBarHoverPath', { bg = hover_bg, fg = path_fg })
+  vim.api.nvim_set_hl(0, 'DiffFileBarHoverViewed', { bg = hover_bg, fg = done_fg })
+  vim.api.nvim_set_hl(0, 'DiffFileBarHoverUnviewed', { bg = hover_bg, fg = quiet_fg })
+
+  -- A closed `block` fold keeps the bar's background instead of flipping to
+  -- `Folded` (mapped per window with 'winhighlight' in after/ftplugin/git.lua,
+  -- stamped over the line by lib.fold_hl) -- which matters more now that a
+  -- viewed file folds itself shut.
+  vim.api.nvim_set_hl(0, 'DiffFolded', { bg = bar_bg })
+
+  -- DiffTree sidebar: the row the diff cursor is in, and the viewed marks.
+  vim.api.nvim_set_hl(0, 'DiffTreeActive', { bg = hover_bg })
+  vim.api.nvim_set_hl(0, 'DiffViewed', { fg = faded_fg })
+  vim.api.nvim_set_hl(0, 'DiffViewedSign', { fg = done_fg })
+end
+
+apply()
+vim.api.nvim_create_autocmd('ColorScheme', {
+  group = vim.api.nvim_create_augroup('diff.colors', { clear = true }),
+  callback = apply,
+})
+
+-- ---------------------------------------------------------------------------
+-- Superseded: the full delta-derived palette, which also restyled the
+-- colorscheme's own diff groups. Kept for reference.
+-- ---------------------------------------------------------------------------
+
 -- -- Consolidated diff color palette, colorscheme-agnostic, delta north star.
 -- --
 -- -- Line/char values are delta 0.19.2's actual default theme, extracted from

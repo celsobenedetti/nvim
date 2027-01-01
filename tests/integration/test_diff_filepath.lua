@@ -20,6 +20,11 @@ end
 -- nothing sources the live config).
 vim.treesitter.language.register('diff', 'git')
 
+-- Every bar leads with the review checkbox; nothing here is viewed, so both
+-- are empty. Sourced from the module rather than spelled out, so changing the
+-- glyph is not a test edit.
+local EMPTY = require('lib.Diff').unviewed_icon
+
 local lines = {
   'diff --git a/foo.txt b/foo.txt',
   'index 1111111..2222222 100644',
@@ -77,6 +82,7 @@ assert_eq(marks, {
       priority = 4096,
       right_gravity = true,
       virt_text = {
+        { EMPTY .. ' ', 'DiffFileBarUnviewed' },
         { 'foo.txt', 'DiffFileBarPath' },
         { ' +1', 'DiffFileBarAdd' },
         { ' -1', 'DiffFileBarDel' },
@@ -100,13 +106,16 @@ assert_eq(marks, {
       ns_id = ns,
       priority = 4096,
       right_gravity = true,
-      virt_text = { { 'logo.png', 'DiffFileBarPath' } },
+      virt_text = {
+        { EMPTY .. ' ', 'DiffFileBarUnviewed' },
+        { 'logo.png', 'DiffFileBarPath' },
+      },
       virt_text_hide = false,
       virt_text_pos = 'inline',
       virt_text_repeat_linebreak = false,
     },
   },
-}, 'header bars conceal each block header and stand a path + summary bar in its place')
+}, 'header bars conceal each block header and stand a checkbox + path + summary bar in its place')
 
 print('OK: lib.diff_filepath header bars')
 vim.cmd('qa!')

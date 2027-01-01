@@ -86,7 +86,9 @@ assert_eq(vim.api.nvim_buf_get_lines(tree_buf, 0, -1, false), {
 local VIEWED_NS = vim.api.nvim_get_namespaces()['lib.diff.tree.viewed']
 assert_true(VIEWED_NS ~= nil, 'the viewed namespace exists')
 
-local ICON = ''
+-- The sidebar's gutter glyph, and the ticked half of the bar's checkbox.
+local ICON = Diff.viewed_icon
+local EMPTY = Diff.unviewed_icon
 
 ---Tree lines (1-based) whose gutter carries the viewed glyph.
 ---@param buf? integer defaults to the tree buffer
@@ -203,18 +205,19 @@ local function bar_chunks(row)
   return m and m[4].virt_text or nil
 end
 -- Row 0 is also the block the tree cursor hovers, so its bar is in the Hover
--- palette — the viewed chunk follows it like every other chunk does.
+-- palette — the checkbox follows it like every other chunk does.
 assert_eq(bar_chunks(0), {
   { ICON .. ' ', 'DiffFileBarHoverViewed' },
   { 'lua/a.lua', 'DiffFileBarHoverPath' },
   { ' +2', 'DiffFileBarAdd' },
   { ' -2', 'DiffFileBarDel' },
-}, "the viewed file's bar leads with the glyph, the counts on their chips")
+}, "the viewed file's bar leads with a ticked box, the counts on their chips")
 assert_eq(bar_chunks(11), {
+  { EMPTY .. ' ', 'DiffFileBarUnviewed' },
   { 'b.txt', 'DiffFileBarPath' },
   { ' +1', 'DiffFileBarAdd' },
   { ' -1', 'DiffFileBarDel' },
-}, 'an unviewed file keeps its plain bar and its chips')
+}, 'an unviewed file leads with an empty box of the same width, and keeps its chips')
 assert_eq(Diff.file_viewed(buf, 'lua/a.lua'), true, 'file_viewed reports the flag')
 assert_eq(Diff.file_viewed(buf, 'b.txt'), false, 'and its absence')
 
@@ -239,10 +242,11 @@ assert_eq(marked(reopened), { 1, 2 }, 'the marks are repainted when the tree reo
 vim.api.nvim_win_set_cursor(0, { 2, 0 })
 feed('<space>')
 assert_eq(bar_chunks(0), {
+  { EMPTY .. ' ', 'DiffFileBarHoverUnviewed' },
   { 'lua/a.lua', 'DiffFileBarHoverPath' },
   { ' +2', 'DiffFileBarAdd' },
   { ' -2', 'DiffFileBarDel' },
-}, 'and its bar loses the glyph')
+}, 'and its box goes back to empty')
 
 print('OK: DiffTree viewed marks')
 vim.cmd('qa!')

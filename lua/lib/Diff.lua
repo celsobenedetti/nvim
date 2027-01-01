@@ -278,11 +278,16 @@ local ACTIVE_PRIORITY = 2000
 ---— and it is real buffer text rather than an overlay extmark, because a
 ---closed fold ('foldtext' empty) draws the line but drops its virtual text,
 ---which is exactly the state a viewed file collapses into.
-local VIEWED_ICON = ''
+local VIEWED_ICON = '󰄵'
 
----The same glyph, for lib.diff_filepath: a viewed file's mark is a chunk of
----its bar (M.file_viewed), so the two surfaces have to agree on it.
+---The checkbox a file's bar wears in the patch buffer (lib.diff_filepath):
+---the tree's own glyph when ticked, its empty twin when not. Unlike the
+---tree's gutter, which leaves column 0 blank for an unviewed row, the bar
+---shows the box either way -- nothing else on that line says the file *can*
+---be marked, and a placeholder of the same width means ticking one shifts
+---nothing. Both are single cells ('strdisplaywidth' 1).
 M.viewed_icon = VIEWED_ICON
+M.unviewed_icon = '󰄱'
 
 ---Above the 4096 extmarks default, so a viewed row dims the status letter and
 ---icon TREE_NS painted (at the default priority) as well as its label.

@@ -161,11 +161,14 @@ assert_eq(#bars, 2, 'one filepath bar per block')
 assert_eq(bars[1][2], 0, 'first bar sits on the diff --git line (0-based)')
 assert_eq(bars[1][4].hl_group, 'DiffFileBarHover', 'hovered bar range group')
 assert_eq(bars[1][4].virt_text, {
+  -- The review checkbox, empty (nothing is viewed here) and on the Hover
+  -- palette like the path.
+  { Diff.unviewed_icon .. ' ', 'DiffFileBarHoverUnviewed' },
   { 'foo.txt', 'DiffFileBarHoverPath' },
   -- The change counts are chips that keep their diff washes on hover.
   { ' +2', 'DiffFileBarAdd' },
   { ' -2', 'DiffFileBarDel' },
-}, 'hovered bar: path on the Hover palette, summary chips on the diff washes')
+}, 'hovered bar: checkbox + path on the Hover palette, summary chips on the diff washes')
 assert_eq(require('lib.diff_filepath').hover(buf), 0, 'hover state records block 1 row')
 
 -- Row colours: the group header as a Directory, each status letter in a diff
