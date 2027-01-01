@@ -1358,67 +1358,266 @@ local function row_patch(tree_buf, idx)
   return terminated(block_text(idx))
 end
 
----Refill a no-arg `:Diff`'s source buffer with a fresh `git diff` (run
----straight against the work-tree root, same as fugitive's `:Git diff`) and
----rebuild its sidebar in place, so what was just staged leaves the view. The
----tree window keeps its width (record_tree_ratio / tree_width) and the cursor
----stays on the same row index (clamped), so space-staging walks the
----remaining files naturally.
----Focus ends where it started: in the tree when the press came from there,
----back in the diff window when it came from the diff buffer's own `<space>`.
----@param tree_buf integer
----@param root string work-tree root
----@param idx integer tree row to put the cursor back on (clamped)
-local function refill_working_tree(tree_buf, root, idx)
-  local src_buf = vim.b[tree_buf].diff_tree_src
-  local from_tree = vim.api.nvim_get_current_buf() == tree_buf
-  if not src_buf or not vim.api.nvim_buf_is_loaded(src_buf) then
-    return
+---The `:Git` argument list that regenerates `bufnr`'s patch text, or nil when
+---this buffer is not worth replaying. Only a `diff` whose output depends on
+---the *worktree or index* can ever change under us:
+---
+---  `diff`, `diff --cached`, `diff <rev>`, `diff -- <path>`  → replayable
+---  `diff <rev1> <rev2>`, `diff <rev1>..<rev2>`, `show <rev>` → immutable
+---
+---Two revision operands (or the `..` range spelling of them) name two fixed
+---commits, so re-running is pure cost. Operands after `--` are pathspecs, not
+---revisions, and stop the count.
+---@param args string[]
+---@return boolean
+local function replayable(args)
+  if args[1] ~= 'diff' then
+    return false
   end
-  local result = vim.system({ 'git', '-C', root, 'diff' }):wait()
-  if result.code ~= 0 then
-    vim.notify('Diff: git diff failed: ' .. tostring(result.stderr or ''), vim.log.levels.WARN)
-    return
+  local revs = 0
+  for i = 2, #args do
+    local a = args[i]
+    if a == '--' then
+      break
+    end
+    if a:sub(1, 1) ~= '-' then
+      -- `dev..HEAD` / `dev...HEAD`: a range is two revs in one operand. Valid
+      -- refnames never contain `..` (git check-ref-format).
+      if a:find('..', 1, true) then
+        return false
+      end
+      revs = revs + 1
+    end
   end
-  -- git's stdout ends each line with `\n`; nvim_buf_set_lines wants lines
-  -- without. An empty diff (everything staged) collapses to no lines, which
-  -- parse to zero blocks.
-  local lines = vim.split(result.stdout or '', '\n', { plain = true })
-  if lines[#lines] == '' then
-    lines[#lines] = nil
-  end
-  local modifiable = vim.bo[src_buf].modifiable
-  vim.bo[src_buf].modifiable = true
-  vim.api.nvim_buf_set_lines(src_buf, 0, -1, false, lines)
-  vim.bo[src_buf].modifiable = modifiable
+  return revs < 2
+end
 
-  -- The tree window must still exist (it does — nothing closed it yet), and
-  -- the rebuild needs its source window: grab both before the close wipes the
-  -- tree buffer's bookkeeping.
-  local src_win = vim.b[tree_buf].diff_tree_src_win
-  if not src_win or not vim.api.nvim_win_is_valid(src_win) then
+---Re-run the git command behind `bufnr`'s patch text and hand its lines to
+---`cb` (nil when there is nothing to replay or git failed).
+---
+---Preferred source is fugitive's own job record (fugitive#Result): replaying
+---through `fugitive#Execute` reuses the same git binary, flags (`--no-literal-
+---pathspecs`) and repo resolution as the command that filled the buffer, so
+---the output is byte-identical — including the `i/`/`w/` prefixes the tree's
+---path parsing reads. A buffer with no fugitive job behind it (the staging
+---tests build one by hand) falls back to a plain work-tree `git diff`, which
+---is the only form `diff_stageable` can mean.
+---@param bufnr integer
+---@param sync boolean block on git instead of calling back later
+---@param cb fun(lines: string[]?)
+local function replay(bufnr, sync, cb)
+  ---fugitive returns stdout already split; a trailing empty element is the
+  ---final newline, and an empty diff collapses to no lines at all (which
+  ---parse to zero blocks).
+  local function trimmed(lines)
+    if lines and lines[#lines] == '' then
+      lines[#lines] = nil
+    end
+    return lines
+  end
+
+  local result = vim.fn.exists('*fugitive#Result') == 1 and vim.fn['fugitive#Result'](bufnr) or {}
+  local args = result.args
+  if type(args) == 'table' and #args > 0 then
+    if not replayable(args) then
+      return cb(nil)
+    end
+    -- A job from the original open (or a previous replay) is still writing;
+    -- let it finish and catch up on the next trigger rather than racing it.
+    if result.job ~= nil then
+      return cb(nil)
+    end
+    if sync then
+      local out = vim.fn['fugitive#Execute'](args)
+      return cb(out.exit_status == 0 and trimmed(out.stdout) or nil)
+    end
+    return vim.fn['fugitive#Execute'](args, function(out)
+      cb(out.exit_status == 0 and trimmed(out.stdout) or nil)
+    end)
+  end
+
+  if not vim.b[bufnr].diff_stageable then
+    return cb(nil)
+  end
+  local root = require('lib.git').root(vim.fn.getcwd())
+  if not root then
+    return cb(nil)
+  end
+  local cmd = { 'git', '-C', root, 'diff' }
+  ---`vim.system` hands back one string; nvim_buf_set_lines wants lines.
+  local function split(out)
+    return out.code == 0 and trimmed(vim.split(out.stdout or '', '\n', { plain = true })) or nil
+  end
+  if sync then
+    return cb(split(vim.system(cmd):wait()))
+  end
+  vim.system(
+    cmd,
+    { text = true },
+    vim.schedule_wrap(function(out)
+      cb(split(out))
+    end)
+  )
+end
+
+---Rebuild `src_buf`'s sidebar against its freshly replaced text: close the
+---stale one and reopen it (M.open_tree twice, untouched), putting the cursor
+---back on `tree_row`. The tree window keeps its width (record_tree_ratio /
+---tree_width) and the viewed marks survive on their own — they live on
+---`src_buf`, which a refresh rewrites rather than replaces.
+---
+---Focus ends where it started: in the tree when the call came from there,
+---otherwise back in whatever window was current. Tree folds are lost; a
+---close/reopen is the simplest rebuild that is still correct.
+---@param src_buf integer
+---@param tree_row? integer tree row to restore the cursor onto (clamped)
+local function rebuild_tree(src_buf, tree_row)
+  local stale = vim.b[src_buf].diff_tree_win
+  if not stale or not vim.api.nvim_win_is_valid(stale) then
     return
   end
+  local src_win = vim.fn.bufwinid(src_buf)
+  if src_win == -1 then
+    return
+  end
+
+  -- The tree window is about to be replaced, so "restore focus" cannot mean
+  -- that window id: remember whether we were in it, and land in its successor.
+  local from_win = vim.api.nvim_get_current_win()
+  local from_tree = from_win == stale
+
   vim.api.nvim_set_current_win(src_win)
   M.open_tree() -- close the stale sidebar
   M.open_tree() -- reopen it on the fresh text
+
   local tree_win = vim.api.nvim_get_current_win()
   local rows = vim.b[vim.api.nvim_win_get_buf(tree_win)].diff_tree_rows
-  if rows and #rows > 0 then
-    vim.api.nvim_win_set_cursor(tree_win, { math.min(idx, #rows), 0 })
+  if tree_row and rows and #rows > 0 then
+    vim.api.nvim_win_set_cursor(tree_win, { math.min(tree_row, #rows), 0 })
   end
-  if not from_tree then
-    vim.api.nvim_set_current_win(src_win)
+
+  if from_tree then
+    return -- already there: open_tree leaves the new sidebar focused
   end
+  vim.api.nvim_set_current_win(vim.api.nvim_win_is_valid(from_win) and from_win or src_win)
+end
+
+---Re-run `bufnr`'s diff and swap the result into the buffer *in place* —
+---the same buffer, not a fresh `:Git diff` in a new one. That is what keeps
+---everything hanging off it alive across a refresh: the treesitter parser,
+---the sidebar's buffer-local bookkeeping, the viewed marks, `diff_stageable`
+---(read back off fugitive's untouched job record), and the cursor/scroll of
+---every window showing it.
+---
+---Cheap by construction, because the expensive half of a refresh is the
+---re-render, not git: the fresh text is compared against what is already in
+---the buffer (microseconds over thousands of lines) and an unchanged diff
+---returns without touching the buffer at all — no set_lines, no treesitter
+---reparse, no tree rebuild. Triggers that fire often and usually change
+---nothing (FocusGained) therefore cost one async `git diff` and nothing else.
+---@param bufnr integer patch buffer
+---@param opts? { sync?: boolean, tree_row?: integer, on_done?: fun(changed: boolean) }
+---`sync` blocks on git, for an explicit user action that wants the result now
+---(staging); `tree_row` is the sidebar row to leave the cursor on.
+M.refresh_patch = function(bufnr, opts)
+  opts = opts or {}
+  local function done(changed)
+    if opts.on_done then
+      opts.on_done(changed)
+    end
+  end
+
+  if not vim.api.nvim_buf_is_loaded(bufnr) then
+    return done(false)
+  end
+  -- One replay at a time. A trigger that lands mid-flight is remembered, not
+  -- queued: the job already running will not see the change that fired it, so
+  -- exactly one more run is owed however many triggers arrive.
+  if vim.b[bufnr].diff_refresh_busy then
+    vim.b[bufnr].diff_refresh_pending = true
+    return done(false)
+  end
+  vim.b[bufnr].diff_refresh_busy = true
+
+  replay(bufnr, opts.sync or false, function(lines)
+    -- The async path returns to a buffer that may have been closed, replaced
+    -- or wiped while git ran (the patch buffer is `bufhidden=delete`).
+    if not vim.api.nvim_buf_is_loaded(bufnr) then
+      return done(false)
+    end
+    vim.b[bufnr].diff_refresh_busy = nil
+
+    local changed = lines ~= nil and M.apply_patch(bufnr, lines, opts.tree_row)
+
+    if vim.b[bufnr].diff_refresh_pending then
+      vim.b[bufnr].diff_refresh_pending = nil
+      return M.refresh_patch(bufnr, opts)
+    end
+    done(changed or false)
+  end)
+end
+
+---Swap `lines` into `bufnr` and bring its sidebar back in sync, unless the
+---text is byte-identical to what is already there (the short-circuit that
+---makes frequent triggers free). Exposed for the headless test.
+---@param bufnr integer
+---@param lines string[]
+---@param tree_row? integer
+---@return boolean changed
+M.apply_patch = function(bufnr, lines, tree_row)
+  local current = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+  if #current == #lines then
+    local same = true
+    for i = 1, #current do
+      if current[i] ~= lines[i] then
+        same = false
+        break
+      end
+    end
+    if same then
+      return false
+    end
+  end
+
+  -- Saved per window, not per buffer: the same patch can be open in more than
+  -- one (`:Diff`'s pane and a `:DiffTree` preview split), each with its own
+  -- cursor and scroll position.
+  local views = {}
+  for _, win in ipairs(vim.fn.win_findbuf(bufnr)) do
+    views[win] = vim.api.nvim_win_call(win, vim.fn.winsaveview)
+  end
+
+  local modifiable = vim.bo[bufnr].modifiable
+  vim.bo[bufnr].modifiable = true
+  vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
+  vim.bo[bufnr].modifiable = modifiable
+
+  -- A shorter diff (things got staged or committed) leaves saved positions
+  -- past the end; nvim_win_set_cursor would throw where winrestview silently
+  -- misbehaves, so clamp both the cursor line and the viewport.
+  local last = math.max(#lines, 1)
+  for win, view in pairs(views) do
+    if vim.api.nvim_win_is_valid(win) then
+      view.lnum = math.min(view.lnum, last)
+      view.topline = math.min(view.topline, last)
+      vim.api.nvim_win_call(win, function()
+        vim.fn.winrestview(view)
+      end)
+    end
+  end
+
+  rebuild_tree(bufnr, tree_row)
+  return true
 end
 
 ---`<space>` in the tree of a no-arg `:Diff` (the unstaged working tree):
 ---stage the region under the cursor — the whole file for a file row, every
 ---file of the group for a dir header — by feeding that patch to
 ---`git apply --cached` (the non-interactive equivalent of `git add -p`).
----Success refills the diff
----(refill_working_tree), so the staged region leaves the tree and the next
----one lands under the cursor. Exposed for the headless test.
+---Success refreshes the diff in place
+---(M.refresh_patch, synchronously — an explicit keypress wants the result
+---now), so the staged region leaves the tree and the next one lands under
+---the cursor. Exposed for the headless test.
 ---@param tree_buf integer
 ---@param idx? integer tree row (1-based), default the one under the cursor
 ---@return boolean? ok true when staged
@@ -1458,7 +1657,7 @@ M.tree_stage_row = function(tree_buf, idx)
   end
   vim.notify('Diff: staged ' .. (what or 'region'), vim.log.levels.INFO)
 
-  refill_working_tree(tree_buf, root, idx)
+  M.refresh_patch(src_buf, { sync = true, tree_row = idx })
   return true
 end
 
@@ -1593,7 +1792,7 @@ end
 ---something other than the index, so `git apply --cached` on their hunks
 ---would not land where `<space>` implies. Read straight off fugitive's own
 ---job record rather than tracked separately, so it stays correct across a
----refill (refill_working_tree rewrites the buffer text, not this job state).
+---refresh (M.refresh_patch rewrites the buffer text, not this job state).
 ---@param bufnr integer
 ---@return boolean
 local function working_tree_stageable(bufnr)
