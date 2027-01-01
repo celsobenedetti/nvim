@@ -22,25 +22,11 @@ keeps the tree in sync.
 
 ## Surface
 
-- `:Diff [rev] [rev2]` — the default index for a new diff tab: the patch on
-  the right, this tree on the left and focused (`lib.Diff.open`). The tab is
-  named after what was asked for — `Diff HEAD~5..HEAD`, `Diff (working tree)`
-  — the same label as the quickfix list's title and winbar. `patch_tab` queues
-  it with `lib.tab.set_next_name` and the git-tab autocmd
-  (`after/plugin/autocmds.lua`) applies it; that autocmd looks for a git buffer
-  in **any** window of the new tab, since `:Diff` leaves the sidebar focused
-  (`filetype=diff-tree`) and `:DiffQf` the quickfix list. `:DiffQf` is
-  the older quickfix-of-files flavour (`lib.Diff.open_qf`); both share
-  `patch_tab()`, which opens the fugitive tab (`tab Git <args>`) and waits for
-  its job. See `after/plugin/DiffView.lua`.
-
-  A no-arg `:Diff` is `:Git diff`, the **unstaged working tree** — the same
-  fugitive buffer every other form uses, so untracked files (which plain
-  `git diff` never reports) are not part of it either. `<space>` stages a
-  row like any other (`git apply --cached` creates the index entry); the
-  refill after a stage runs the same `git diff`, so a staged file leaves the
-  view.
-- `:DiffTree` (any buffer that parses as `diff`) — see `after/plugin/DiffView.lua`.
+- `:DiffTree` (any buffer that parses as `diff`) — toggles the sidebar on
+  whatever diff buffer is in the current window: `:Diff`'s own tab (the
+  fugitive summary + patch split, `after/plugin/Diff.lua`), a plain
+  `:Git diff`/`:Git show`/`:Git log -p`, anything the git→diff treesitter
+  alias covers. See `after/plugin/DiffTree.lua`.
 - `glt` and `s` in `filetype=git` patch buffers — see `after/ftplugin/git.lua`.
   `s` is the quick toggle and is bound in the tree buffer too, so one key opens
   and closes the sidebar from either side. Being buffer-local it shadows
