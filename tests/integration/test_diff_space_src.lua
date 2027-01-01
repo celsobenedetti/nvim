@@ -89,7 +89,7 @@ end
 ---A patch buffer holding the current `git diff`, shown in the current window,
 ---with the sidebar open and focus back where `<space>` is pressed from: the
 ---diff window.
----@param stageable boolean the flag `patch_tab` sets for a no-arg `:Diff`
+---@param stageable boolean the flag M.open_tree infers for a no-arg `:Diff`
 ---@return integer buf, integer win
 local function open_diff(stageable)
   local buf = vim.api.nvim_create_buf(false, true)

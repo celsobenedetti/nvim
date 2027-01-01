@@ -96,7 +96,8 @@ vim.cmd.cd(repo)
 
 -- ------------------------------------------------------------------
 -- Buffer + tree setup: the diff text in a `filetype=git` buffer, the
--- `diff_stageable` flag `patch_tab` sets for a no-arg `:Diff`, and the open
+-- `diff_stageable` flag M.open_tree infers for a no-arg `:Diff` (faked here,
+-- since this buffer has no real fugitive job behind it), and the open
 -- sidebar.
 -- ------------------------------------------------------------------
 local buf = vim.api.nvim_create_buf(false, true)

@@ -2,7 +2,7 @@
 --- Lets `:RemarkComment` (remark.nvim) resolve a real `path`/line from inside
 --- a diff buffer instead of refusing to comment there. Supports `git`
 --- (fugitive `:Git diff`/`:Git show` patch buffers, as used by this repo's
---- `:Diff`/`:DiffView`/`:DiffQf`/`:Review`).
+--- `:Diff`/`:Review`).
 ---
 --- Wired into remark.nvim from lua/plugins/secondary/remark.lua, which
 --- monkey-patches remark.locations.capture/attach and remark.session.add to
@@ -43,7 +43,7 @@ end
 ---The revision a `git` patch buffer was built from, as a short label, or nil
 ---when it's the working tree / index (no revision to disambiguate from
 ---HEAD). Read from fugitive's own job result, so it reflects exactly what
----`:Diff`/`:DiffView` ran.
+---`:Git diff`/`:Git show` command built the buffer.
 ---@param bufnr integer
 ---@return string?
 local function git_revision(bufnr)
@@ -71,8 +71,8 @@ local function git_revision(bufnr)
     return nil -- plain working-tree diff
   end
   if #revs == 1 then
-    -- a single arg can be a `rev1..rev2` / `rev1...rev2` range (see
-    -- lib.Diff's patch_tab), not one revision
+    -- a single arg can be a `rev1..rev2` / `rev1...rev2` range, not one
+    -- revision (git diff dev..HEAD / dev...HEAD)
     local a, b = revs[1]:match('^(.-)%.%.%.?(.+)$')
     if a and b then
       return M.short_sha(a ~= '' and a or 'HEAD') .. '..' .. M.short_sha(b)

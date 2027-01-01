@@ -1,20 +1,16 @@
---- Diff: simple git viewer on top of fugitive.
---- A dedicated tab shows fugitive's own `:Git` output buffer (`filetype=git`,
---- backed by a real temp file) for the requested diff; a quickfix list below
---- has one entry per affected file, pointing at the file's `diff --git`
---- header (the treesitter `block` start) inside the buffer. A buffer-local
---- <CR> in the quickfix window jumps the top window to that line — native
---- nvim <CR> would split a new window instead, because fugitive's `Git`
---- output buffers are `buftype=nowrite` and the native jump only reuses
---- windows whose buffer is a "normal" buffer (see M.install_qf_jump).
+--- Diff: structure over a fugitive `filetype=git` patch buffer, located with
+--- the `diff` treesitter grammar (after/plugin/autocmds.lua aliases it onto
+--- `git`, the filetype fugitive hardcodes on its patch buffers — :Git diff,
+--- :Git show, :Diff's own tab, :Git log -p, …).
 ---
---- The per-file sections are located with the `diff` treesitter grammar,
---- which after/plugin/autocmds.lua aliases onto the `git` filetype fugitive
---- hardcodes on its patch buffers (:Git diff / :Git show).
----
---- The no-arg form is `:Git diff`, the unstaged working tree — the same
---- fugitive buffer every other form uses, so untracked files (which plain
---- `git diff` never reports) are not part of it either.
+--- Two consumers:
+--- - `:DiffTree` (after/plugin/DiffTree.lua, M.open_tree) — a left-side tree
+---   sidebar grouping the buffer's per-file `block`s and their `hunk`s by
+---   parent directory, with hover/fold/stage/viewed-mark interaction
+---   (docs/diff-tree.md).
+--- - Per-file navigation shared with after/ftplugin/git.lua's patch-buffer
+---   keymaps and lib.remark_diff: M.goto_node, M.cursor_block_path,
+---   M.hunk_rows, M.file_location, M.open_cursor_file.
 ---@class LibDiff
 local M = {}
 
@@ -130,8 +126,8 @@ end
 
 ---Parse per-file blocks from a fugitive patch buffer: one entry per
 ---treesitter `block`, with its 0-based header row, new path, mini.icons
----glyph + hl, and the `+N -M` change summary. Shared by the quickfix list
----(M.parse_items) and the inline filepath bars (lib.diff_filepath).
+---glyph + hl, and the `+N -M` change summary. Shared by M.tree_rows and
+---the inline filepath bars (lib.diff_filepath).
 ---@param bufnr number
 ---@return table[] blocks {row, lnum, path, icon, icon_hl, adds, dels, summary}
 M.parse_blocks = function(bufnr)
@@ -167,348 +163,6 @@ M.parse_blocks = function(bufnr)
   end
 
   return blocks
-end
-
----Collect quickfix items from a fugitive patch buffer: one entry per
----treesitter `block`, `lnum` = the block's header line. `text` is a
----tabular row rendered by M.qf_line (`'quickfixtextfunc'`, which replaces
----the native `file|lnum|text` format — including its leading-whitespace
----stripping): right-aligned lnum column, mini.icons glyph + path padded to
----the widest label, and the `+N -M` summary. Binary/rename sections
----without hunks show just the padded path.
----@param bufnr number
----@return table[] items quickfix items {bufnr, lnum, text}
-M.parse_items = function(bufnr)
-  -- Collect rows first so the text can be padded to the widest lnum/label.
-  local rows = {}
-  for _, b in ipairs(M.parse_blocks(bufnr)) do
-    rows[#rows + 1] = {
-      lnum = b.lnum,
-      label = b.icon ~= '' and (b.icon .. ' ' .. b.path) or b.path,
-      summary = b.summary,
-    }
-  end
-
-  local max_lnum_w, max_label_w = 0, 0
-  for _, r in ipairs(rows) do
-    max_lnum_w = math.max(max_lnum_w, vim.fn.strwidth(tostring(r.lnum)))
-    max_label_w = math.max(max_label_w, vim.fn.strwidth(r.label))
-  end
-
-  local items = {}
-  for _, r in ipairs(rows) do
-    local text = string.rep(' ', max_lnum_w - vim.fn.strwidth(tostring(r.lnum)))
-      .. r.lnum
-      .. ' '
-      .. r.label
-      .. string.rep(' ', max_label_w - vim.fn.strwidth(r.label) + 1)
-      .. r.summary
-    items[#items + 1] = { bufnr = bufnr, lnum = r.lnum, text = text }
-  end
-  return items
-end
-
----`'quickfixtextfunc'` renderer for `:Diff` lists: return each entry's
----precomputed text verbatim. Replacing the native `file|lnum|text` format
----keeps the leading padding (native rendering runs `skipwhite()` on the
----text) and drops the fugitive temp-file path from the display. The jump
----target is unaffected — `bufnr`/`lnum` drive that.
----@param info table {id, start_idx, end_idx}
----@return string[]
-M.qf_line = function(info)
-  local items = vim.fn.getqflist({ id = info.id, items = 1 }).items or {}
-  local lines = {}
-  for idx = info.start_idx, info.end_idx do
-    lines[#lines + 1] = items[idx] and items[idx].text or ''
-  end
-  return lines
-end
-
---- Winbar texts for `:Diff` quickfix lists, keyed by qf list id. Looked up
---- at render time by after/plugin/winbar.lua's get_winbar() using the
---- current list id, so the bar is self-cleaning: a new list (:grep, another
---- :Diff) has a new id and simply doesn't match. Old ids stay valid on the
---- quickfix stack (each setqflist pushes), so `:colder` back to a previous
---- :Diff list keeps its bar. Entries are short strings; a session's worth
---- of :Diff calls costs a few KB.
-local winbars = {}
-
----Record the winbar text for a quickfix list (called by M.open).
----@param qfid integer
----@param text string
-M.record_winbar = function(qfid, text)
-  winbars[qfid] = text
-end
-
----Winbar text for a quickfix list, or nil when this module didn't create
----the list (grep, fugitive Gclog, … render their own or nothing).
----@param qfid integer
----@return string?
-M.winbar_text = function(qfid)
-  return winbars[qfid]
-end
-
----Install a `<CR>` mapping on the current (quickfix) window's buffer that
----reuses the window showing the diff buffer instead of letting nvim split a
----new one. nvim's native quickfix jump only reuses windows whose buffer is
----a "normal" buffer (`buftype` empty); fugitive's `Git` output buffers are
----`buftype=nowrite`, so the default <CR> always opens a new split above the
----quickfix window. The mapping is scoped to `:Diff` lists via the qf title
----(the qf buffer is shared across lists, e.g. `:grep` reuses it); other
----lists fall through to the native `:cc`.
-M.install_qf_jump = function()
-  local qf_buf = vim.api.nvim_win_get_buf(vim.api.nvim_get_current_win())
-  vim.keymap.set('n', '<CR>', function()
-    -- The qf window's line number equals the entry number (native <CR> is
-    -- `:.cc`); the list's `idx` does NOT follow the cursor.
-    local qf_line = vim.fn.line('.')
-    local list = vim.fn.getqflist({ items = 1, title = 1 })
-    local item = list.items and list.items[qf_line]
-    if not item or item.bufnr == 0 or not (list.title or ''):match('^Diff') then
-      vim.cmd('cc ' .. qf_line) -- not ours (or nothing to jump to): native behavior
-      return
-    end
-    -- All :Diff items point into the diff buffer; move to a window already
-    -- showing it (never the quickfix window), then let `:cc <nr>` jump there.
-    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-      local buf = vim.api.nvim_win_get_buf(win)
-      if buf == item.bufnr and vim.bo[buf].buftype ~= 'quickfix' then
-        vim.api.nvim_set_current_win(win)
-        break
-      end
-    end
-    vim.cmd('cc ' .. qf_line)
-  end, { buffer = qf_buf, desc = 'Diff: jump top window to quickfix entry' })
-end
-
----Argument normalization shared by M.open / M.open_qf.
----@param args string[]|string 0, 1, or 2 revision arguments; a single
----argument containing `..` (e.g. `dev..HEAD`, `dev...HEAD`) is treated as
----a diff range rather than a `git show` rev. Also accepts the legacy call
----`open(rev1, rev2)` (two strings) — the pre-0913e74 `:Diff`
----command in after/plugin/git.lua called it that way, and a running nvim
----session registered before the fix still does (the lib itself loads
----lazily from disk, so the old command pairs with the new module).
----@return string[]
-local function normalize_args(args, ...)
-  if type(args) ~= 'table' then
-    return { args, ... }
-  end
-  return args
-end
-
----Open the patch for `args` in a dedicated tab. Every form, including the
----no-arg working tree, is fugitive's `:Git` — completion is tracked through
----its own async job (fugitive#Result/fugitive#Wait), since the buffer is
----empty until the job finishes and the treesitter parse must wait for it
----(docs/diff-emph.md gotcha #3).
----@param args string[]
----@return integer? bufnr the patch buffer, nil when the diff could not be opened
----@return table? result fugitive's job result, for report_empty
----@return string? title `Diff <args>`, for the tab name, the quickfix list and
----its winbar
-local function patch_tab(args)
-  local n = #args
-  local git_args, title
-  if n == 0 then
-    git_args = 'diff'
-    title = 'Diff (working tree)'
-  elseif n == 1 then
-    if args[1] == '--cached' then
-      git_args = 'diff --cached'
-    else
-      -- A single arg with `..` (two- or three-dot) is a range, not a rev:
-      -- `git diff dev..HEAD` / `dev...HEAD`. Valid refnames never
-      -- contain `..` (git check-ref-format), so the check is unambiguous.
-      git_args = (args[1]:find('..', 1, true) and 'diff ' or 'show ') .. args[1]
-    end
-    title = 'Diff ' .. args[1]
-  else
-    git_args = 'diff ' .. args[1] .. ' ' .. args[2]
-    title = 'Diff ' .. args[1] .. '..' .. args[2]
-  end
-
-  -- The tab shows what was asked for, not the git plumbing that answers it:
-  -- `Diff HEAD~5..HEAD`, the same label as the quickfix list's title and
-  -- winbar. Consumed by the git-tab rename in after/plugin/autocmds.lua, which
-  -- prefers a queued name over deriving one from the `:Git` command line.
-  lib.tab.set_next_name(config.icons.git.git .. title)
-
-  local ok, err = pcall(vim.cmd, 'tab Git ' .. git_args)
-  if not ok then
-    lib.tab.set_next_name(nil)
-    vim.notify('Diff: ' .. tostring(err), vim.log.levels.ERROR)
-    return nil, nil, nil
-  end
-
-  -- fugitive runs `Git ...` as a job writing into the new buffer; ask it
-  -- for the job state and wait (fallback covers the entry being reaped
-  -- before we look, e.g. fast completion).
-  local bufnr = vim.api.nvim_win_get_buf(0)
-  local result = vim.fn['fugitive#Result'](bufnr)
-  if next(result) == nil then
-    result = vim.fn['fugitive#Result']()
-  end
-  if result.job ~= nil then
-    vim.fn['fugitive#Wait'](result, 5000)
-  end
-
-  -- A no-arg `:Diff` is `git diff` against the index (the *unstaged* working
-  -- tree): every hunk it shows can move into the index, so the tree's
-  -- `<space>` stages the row under the cursor instead of toggling the
-  -- reviewed mark (M.tree_stage_row). Any other form (a rev, a range,
-  -- `--cached`) is not stageable and keeps the toggle.
-  vim.b[bufnr].diff_stageable = (n == 0) or nil
-  return bufnr, result, title
-end
-
----A patch with no per-file sections: still rendering (leave the tab alone),
----genuinely empty (close it again), or a git failure worth leaving on screen.
----@param result table fugitive's job result
----@param args string[]
-local function report_empty(result, args)
-  if result.exit_status == nil then
-    -- Wait timed out (huge diff); leave the tab open for it to finish.
-    vim.notify('Diff: diff still rendering', vim.log.levels.INFO)
-  elseif result.exit_status == 0 then
-    vim.cmd('tabclose')
-    vim.notify(
-      'Diff: no changes' .. (#args > 0 and (' between ' .. table.concat(args, ' ')) or ''),
-      vim.log.levels.INFO
-    )
-  else
-    vim.notify('Diff: git exited with ' .. result.exit_status .. '; see the error in the new tab', vim.log.levels.WARN)
-  end
-end
-
----Re-open `bufnr`'s `:Diff`/`:DiffQf` tab on the same args, in place: closes
----its tab and reopens it (M.open/M.open_qf, untouched) at the same tab
----position, restoring whatever tab/window the caller was looking at if that
----wasn't this one. The simplest reload that is still correct — not a
----targeted window/buffer swap — at the cost of resetting fold/viewed state
----and cursor position.
----@param bufnr integer
-M.refresh = function(bufnr)
-  if not vim.api.nvim_buf_is_valid(bufnr) then
-    return
-  end
-  local args = vim.b[bufnr].diff_refresh_args
-  if not args then
-    return
-  end
-
-  -- A job from the previous open/refresh hasn't finished; let it, and catch
-  -- up on the next change instead of racing it.
-  local result = vim.fn['fugitive#Result'](bufnr)
-  if result.job ~= nil then
-    return
-  end
-
-  local win = vim.fn.bufwinid(bufnr)
-  if win == -1 then
-    return
-  end
-
-  local mode = vim.b[bufnr].diff_refresh_mode
-  local tabnr = vim.api.nvim_tabpage_get_number(vim.api.nvim_win_get_tabpage(win))
-  local orig_tab = vim.api.nvim_get_current_tabpage()
-
-  -- Closed up front, not left for `tabclose` to tear down
-  local tree_win = vim.b[bufnr].diff_tree_win
-  if tree_win and vim.api.nvim_win_is_valid(tree_win) then
-    if vim.b[bufnr].diff_tree_group then
-      pcall(vim.api.nvim_del_augroup_by_id, vim.b[bufnr].diff_tree_group)
-    end
-    vim.api.nvim_win_close(tree_win, true)
-  end
-
-  local tabs_before = vim.fn.tabpagenr('$')
-  vim.cmd(tabnr .. 'tabclose')
-  if mode == 'qf' then
-    M.open_qf(args)
-  else
-    M.open(args)
-  end
-  -- report_empty may have tabclose'd it straight back out (no changes left,
-  -- or a git error) — only a surviving tab needs moving back into position.
-  if vim.fn.tabpagenr('$') >= tabs_before then
-    vim.cmd('tabmove ' .. (tabnr - 1))
-  end
-
-  if vim.api.nvim_tabpage_is_valid(orig_tab) and orig_tab ~= vim.api.nvim_get_current_tabpage() then
-    vim.api.nvim_set_current_tabpage(orig_tab)
-  end
-end
-
----`:Diff` — the patch in a dedicated tab with the DiffTree sidebar (per-file
----blocks and their hunks) open on the left and focused, so hovering a row
----previews the section (`docs/diff-tree.md`). M.open_qf is the older
----quickfix-of-files flavour, kept as `:DiffQf`.
----@param args string[]|string see normalize_args
-M.open = function(args, ...)
-  args = normalize_args(args, ...)
-  local bufnr, result = patch_tab(args)
-  if not bufnr then
-    return
-  end
-  vim.b[bufnr].diff_refresh_args = args
-  vim.b[bufnr].diff_refresh_mode = 'tree'
-
-  local ok, rows = pcall(M.tree_rows, bufnr)
-  if not ok then
-    vim.notify('Diff: treesitter diff parser unavailable: ' .. tostring(rows), vim.log.levels.WARN)
-    return
-  end
-
-  if #rows > 0 then
-    -- The patch window is current, so the tree attaches to it (and its own
-    -- parse of the same, already-cached tree yields these rows again).
-    M.open_tree()
-    return
-  end
-
-  report_empty(result, args)
-end
-
----`:DiffQf` — the patch in a dedicated tab with a quickfix list of the changed
----files below it (focused), one entry per `diff --git` block. Was `:Diff`
----until the tree became the default.
----@param args string[]|string see normalize_args
-M.open_qf = function(args, ...)
-  args = normalize_args(args, ...)
-  local bufnr, result, qf_title = patch_tab(args)
-  if not bufnr then
-    return
-  end
-  vim.b[bufnr].diff_refresh_args = args
-  vim.b[bufnr].diff_refresh_mode = 'qf'
-
-  local ok_parse, items = pcall(M.parse_items, bufnr)
-  if not ok_parse then
-    vim.notify('Diff: treesitter diff parser unavailable: ' .. tostring(items), vim.log.levels.WARN)
-    return
-  end
-
-  if #items > 0 then
-    -- per-list quickfixtextfunc renders the tabular rows (M.qf_line); it
-    -- overrides the native file|lnum|text format and survives only while
-    -- this list is current.
-    vim.fn.setqflist({}, ' ', {
-      title = qf_title,
-      items = items,
-      quickfixtextfunc = 'v:lua.lib.Diff.qf_line',
-    })
-    -- winbar tail for the qf window: `<icon> Diff <args>`; the
-    -- after/plugin/winbar.lua quickfix branch prefixes it with the buffer
-    -- name and a ` > ` separator (`[Quickfix List] > <icon> Diff <args>`).
-    local args_text = #args > 0 and (' ' .. table.concat(args, ' ')) or ''
-    M.record_winbar(vim.fn.getqflist({ id = 0 }).id, config.icons.git.git .. ' Diff' .. args_text)
-    vim.cmd('botright copen')
-    M.install_qf_jump()
-    return
-  end
-
-  report_empty(result, args)
 end
 
 ---Nodes of `kind` in document order (their start rows are ascending:
@@ -905,8 +559,8 @@ end
 ---
 ---Where it opens: beside the patch when the patch is a split in the current
 ---tab (`:Git show` / `:Git diff`), else in the first tab -- the working tab
----(`:Diff`'s dedicated tab, whose only siblings are the sidebar and the patch
----buffer, has no window to open into).
+---(`:Diff`'s dedicated tab has no window to open into: the fugitive summary,
+---the patch, and the sidebar when it's open are all spoken for).
 ---@param bufnr number patch buffer
 ---@param lnum number 1-based line in it
 local function open_file(bufnr, lnum)
@@ -1061,9 +715,9 @@ local function tree_width(src_buf, src_win)
 end
 
 ---Record that share before the tree goes away (see tree_width). Against
----'columns' rather than the two windows' combined width: in the `:Diff` tab
----they are the same thing, and it stays right when the sidebar is the only
----split of a wider layout.
+---'columns' rather than summing the other windows' widths, so it stays right
+---regardless of how many siblings the sidebar has — one (a plain `:Git diff`
+---split), two (`:Diff`'s fugitive summary + patch), or more.
 ---@param src_buf integer
 ---@param tree_win integer
 local function record_tree_ratio(src_buf, tree_win)
@@ -1933,6 +1587,23 @@ end
 ---Requires the current buffer to parse
 ---as `diff` (the git->diff alias in after/plugin/autocmds.lua makes fugitive
 ---patch buffers qualify).
+---A no-arg `git diff` (the *unstaged* working tree against the index, the
+---same buffer fugitive's bare `:Git diff` produces) is the only stageable
+---form: `--cached`, a `show <rev>`, or a `diff <rev1> <rev2>` all diff
+---something other than the index, so `git apply --cached` on their hunks
+---would not land where `<space>` implies. Read straight off fugitive's own
+---job record rather than tracked separately, so it stays correct across a
+---refill (refill_working_tree rewrites the buffer text, not this job state).
+---@param bufnr integer
+---@return boolean
+local function working_tree_stageable(bufnr)
+  if vim.fn.exists('*fugitive#Result') == 0 then
+    return false
+  end
+  local args = vim.fn['fugitive#Result'](bufnr).args
+  return args ~= nil and #args == 1 and args[1] == 'diff'
+end
+
 M.open_tree = function()
   local src_buf = vim.api.nvim_get_current_buf()
 
@@ -1957,6 +1628,13 @@ M.open_tree = function()
   if #rows == 0 then
     vim.notify('DiffTree: no diff sections in this buffer', vim.log.levels.INFO)
     return
+  end
+
+  -- A caller may already have flagged the buffer (tests fake a no-arg diff
+  -- on a synthetic buffer fugitive never touched); only fall back to
+  -- detecting it ourselves when nothing said otherwise.
+  if vim.b[src_buf].diff_stageable == nil then
+    vim.b[src_buf].diff_stageable = working_tree_stageable(src_buf) or nil
   end
 
   local src_win = vim.api.nvim_get_current_win()

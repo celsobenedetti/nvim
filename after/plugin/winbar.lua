@@ -17,7 +17,7 @@
 local SEP = ((config.icons or {}).separator or {}).right or '  '
 
 -- per-agent glyphs for agent terminals (agent cmd -> icon)
--- git glyph shared by the qf breadcrumb bars (Gclog stamp and :Diff bar)
+-- git glyph for the Gclog quickfix breadcrumb bar
 local GIT_ICON = ((config.icons or {}).git or {}).git or ''
 
 --- Terminal label for a buffer: `   terminal`, plus a segment naming the
@@ -132,15 +132,12 @@ _G.get_winbar = function()
   -- Quickfix windows: always lead with the qf buffer's own (special) name
   -- — `[Quickfix List]`, or `[Location List]` for location lists
   -- (buf_spname in buffer.c; not exposed by nvim_buf_get_name). Then the
-  -- breadcrumb tail — the fugitive Gclog stamp (vim.b override) or the
-  -- :Diff list's registered bar (lib.Diff.winbar_text, resolved by current
-  -- list id at render time, so nothing needs clearing: a new list has a new
-  -- id and simply doesn't match). Lists without a tail show just the name.
+  -- breadcrumb tail — the fugitive Gclog stamp (vim.b override), when there
+  -- is one. Lists without a tail show just the name.
   if vim.bo[buf].buftype == 'quickfix' then
     local wininfo = vim.fn.getwininfo(winid)[1]
     local name = wininfo and wininfo.loclist == 1 and '[Location List]' or '[Quickfix List]'
-    local qfid = vim.fn.getqflist({ id = 0 }).id
-    local tail = vim.b[buf].winbar or (qfid ~= 0 and lib.Diff.winbar_text(qfid))
+    local tail = vim.b[buf].winbar
     return lib.strings.hl('WinBar', tail and (name .. ' > ' .. tail) or name)
   end
 

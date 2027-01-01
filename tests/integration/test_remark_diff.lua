@@ -1,6 +1,7 @@
 -- Integration test (real nvim, headless): `:RemarkComment` resolves a real
--- path/line from inside a `git` patch buffer (:DiffView), instead of
--- remark.nvim's own "not a file buffer" refusal.
+-- path/line from inside a `git` patch buffer (a fugitive `:Git show` buffer
+-- with the DiffTree sidebar open on it), instead of remark.nvim's own "not a
+-- file buffer" refusal.
 -- See lua/lib/remark_diff.lua and lua/plugins/secondary/remark.lua.
 --
 -- Run via `make test-integration` (nvim --headless -u NONE -l).
@@ -112,16 +113,21 @@ local function comment_at(bufnr, line1, line2, text)
 end
 
 -- ------------------------------------------------------------------
--- `git` patch buffer: `:DiffView <rev>` is a `git show <rev>` buffer, so the
+-- `git` patch buffer: `:Git show <rev>` is a `git show <rev>` buffer, so the
 -- line maps to tracked.txt line 2 as of that commit, and the revision is not
 -- HEAD/working tree.
 -- ------------------------------------------------------------------
 session.clear()
-Diff.open({ init_sha })
-vim.wait(1000)
-local tree_buf = vim.api.nvim_get_current_buf()
-local git_buf = vim.b[tree_buf].diff_tree_src
+vim.cmd('Git show ' .. init_sha)
+local git_buf = vim.api.nvim_get_current_buf()
+local result = vim.fn['fugitive#Result'](git_buf)
+if result.job ~= nil then
+  vim.fn['fugitive#Wait'](result, 5000)
+end
 assert_eq(vim.bo[git_buf].filetype, 'git', 'patch buffer is filetype=git')
+Diff.open_tree()
+local tree_buf = vim.api.nvim_get_current_buf()
+assert_eq(vim.b[tree_buf].diff_tree_src, git_buf, 'tree attached to the patch buffer')
 
 local path, lnum = Diff.file_location(git_buf, vim.fn.line('$', vim.fn.bufwinid(git_buf)))
 -- locate the hunk line for "two" by scanning the buffer instead of guessing
@@ -143,7 +149,7 @@ local c = comments[1]
 assert_eq(vim.fn.fnamemodify(c.path, ':t'), 'tracked.txt', 'path resolved to the real file')
 assert_eq(c.start_line, 2, 'line resolved inside the commit blob')
 assert_eq(c.text, '[' .. init_sha .. '] looks fine', 'revision folded into the comment text')
-print('OK: git patch buffer (:DiffView <rev>)')
+print('OK: git patch buffer (:Git show <rev> + :DiffTree)')
 
 print('OK: all remark diff-buffer captures resolved correctly')
 vim.cmd('qa!')

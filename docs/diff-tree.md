@@ -140,8 +140,9 @@ delta's plus-style green and line-numbers grey).
      hover pins the file header and a block hover has nothing above it to pin
      (the float is closed).
 - **`<CR>`** — jumps the diff window's cursor to the row's `lnum`, reusing a
-  window that already shows the diff buffer (never splitting a new one; the
-  same workaround as `lib.Diff.install_qf_jump` for `buftype=nowrite`).
+  window that already shows the diff buffer (never splitting a new one: the
+  native jump only reuses a window showing a "normal" buffer, and fugitive's
+  `Git` output buffers are `buftype=nowrite`).
 - **`q`** / **`s`** — close the tree (`s` is the toggle from the diff side).
 - **`J`** / **`K`** — scroll the diff window down / up without leaving the
   sidebar: one line per press, `v:count` lines with a count (`5J`), and the

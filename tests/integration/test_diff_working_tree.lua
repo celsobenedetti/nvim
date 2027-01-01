@@ -1,9 +1,9 @@
--- Integration test (real nvim, headless): the no-arg `:Diff` view — the
--- unstaged working tree — opens through fugitive's own `:Git diff` like
--- every other `:Diff` form, so the patch buffer is backed by a real temp
--- file (not a hand-built scratch buffer). Untracked files are therefore
--- not part of it either: fugitive's `git diff` never reports them, same
--- as any other `:Git diff` buffer.
+-- Integration test (real nvim, headless): `:DiffTree` on a plain, no-arg
+-- `:Git diff` buffer — the unstaged working tree, backed by a real fugitive
+-- temp file (not a hand-built scratch buffer) — detects it as stageable
+-- (M.open_tree's working_tree_stageable) and lets `<space>` git-add a row.
+-- Untracked files are not part of it either: fugitive's `git diff` never
+-- reports them, same as any other `:Git diff` buffer.
 --
 -- Run via `make test-integration` (nvim --headless -u NONE -l).
 
@@ -81,20 +81,26 @@ local function paths(buf)
 end
 
 -- ------------------------------------------------------------------
--- `:Diff` (no args) opens through fugitive's `:Git diff`, tree focused.
+-- Plain `:Git diff`, then `:DiffTree` on it.
 -- ------------------------------------------------------------------
-Diff.open({})
-vim.wait(1000)
-local tree_buf = vim.api.nvim_get_current_buf()
-assert_eq(vim.bo[tree_buf].filetype, 'diff-tree', ':Diff focuses the file tree')
-local src_buf = vim.b[tree_buf].diff_tree_src
-assert_true(src_buf ~= nil and vim.api.nvim_buf_is_loaded(src_buf), 'tree knows its patch buffer')
-assert_eq(vim.bo[src_buf].filetype, 'git', 'patch buffer is filetype=git')
-assert_eq(vim.b[src_buf].diff_stageable, true, 'working-tree diff is stageable')
-
+vim.cmd('Git diff')
+local src_buf = vim.api.nvim_get_current_buf()
 local result = vim.fn.FugitiveResult(src_buf)
+if result.job ~= nil then
+  vim.fn['fugitive#Wait'](result, 5000)
+end
+assert_eq(vim.bo[src_buf].filetype, 'git', 'patch buffer is filetype=git')
 assert_eq(result.args, { 'diff' }, 'buffer is a real fugitive `:Git diff` job result')
-assert_true(result.file ~= nil and vim.fn.filereadable(result.file) == 1, 'patch buffer is backed by a real file on disk')
+assert_true(
+  result.file ~= nil and vim.fn.filereadable(result.file) == 1,
+  'patch buffer is backed by a real file on disk'
+)
+
+Diff.open_tree()
+local tree_buf = vim.api.nvim_get_current_buf()
+assert_eq(vim.bo[tree_buf].filetype, 'diff-tree', ':DiffTree focuses the file tree')
+assert_eq(vim.b[tree_buf].diff_tree_src, src_buf, 'tree knows its patch buffer')
+assert_eq(vim.b[src_buf].diff_stageable, true, 'working-tree diff is stageable')
 
 assert_eq(paths(src_buf), { 'other.txt', 'tracked.txt' }, 'untracked files are not part of a plain `git diff`')
 
@@ -119,15 +125,17 @@ local src_buf2 = vim.b[tree_buf2].diff_tree_src
 assert_eq(paths(src_buf2), { 'other.txt' }, 'staged file left the working-tree patch, the other stays')
 
 -- ------------------------------------------------------------------
--- `:Diff --cached` also opens through fugitive, not stageable.
+-- `:Git diff --cached` is a real fugitive buffer too, but not stageable.
 -- ------------------------------------------------------------------
-Diff.open({ '--cached' })
-vim.wait(1000)
-local cached_tree = vim.api.nvim_get_current_buf()
-local cached_src = vim.b[cached_tree].diff_tree_src
+vim.cmd('Git diff --cached')
+local cached_src = vim.api.nvim_get_current_buf()
 local cached_result = vim.fn.FugitiveResult(cached_src)
-assert_eq(cached_result.args, { 'diff', '--cached' }, '--cached is fugitive`:Git diff --cached`')
+if cached_result.job ~= nil then
+  vim.fn['fugitive#Wait'](cached_result, 5000)
+end
+assert_eq(cached_result.args, { 'diff', '--cached' }, '--cached is fugitive `:Git diff --cached`')
+Diff.open_tree()
 assert_eq(vim.b[cached_src].diff_stageable, nil, '--cached is not stageable')
 
-print('OK: no-arg :Diff opens through fugitive (no untracked files)')
+print('OK: :DiffTree on a plain :Git diff buffer (no untracked files, stageable)')
 vim.cmd('qa!')

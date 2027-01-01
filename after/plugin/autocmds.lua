@@ -194,11 +194,10 @@ vim.api.nvim_create_autocmd('TabNew', {
         return
       end
 
-      -- Any window of the new tab, not just its current one: `:Diff` opens the
-      -- patch with the DiffTree sidebar focused (`filetype=diff-tree`) and
-      -- `:DiffQf` with the quickfix list focused, so looking only at the
-      -- current window skipped both — the tab kept the fallback name and the
-      -- queued one (lib.Diff patch_tab) stayed for a later git tab to pick up.
+      -- Any window of the new tab, not just its current one: a git tab can be
+      -- more than one window (`:Diff`'s fugitive summary + patch split, a
+      -- sidebar opened on top), so the current window alone is not a
+      -- reliable signal by the time this scheduled callback runs.
       local is_git = false
       for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tabid)) do
         if GIT_TAB_FILETYPES[vim.bo[vim.api.nvim_win_get_buf(win)].filetype] then
